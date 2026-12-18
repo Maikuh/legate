@@ -137,7 +137,8 @@ export function Device({ rows }: { rows: Setting[] }) {
   // Firmware and mode calls can rebind the HID driver, so its sysfs controls vanish meanwhile.
   const locked = !!busy;
   const driver = rows.filter(r => !r.section && r.id !== "preset" && r.id !== "layout");
-  const lighting = driver.filter(r => r.light && r.id !== "color_rgb");
+  const effect = rows.find(r => r.id === "effect")?.value;
+  const lighting = driver.filter(r => r.light && r.id !== "color_rgb" && !(r.id === "speed" && effect === "monocolor"));
   const rgb = rows.find(r => r.id === "color_rgb");
   const controller = driver.filter(r => !r.light);
   const power = rows.filter(r => r.section === "Power");

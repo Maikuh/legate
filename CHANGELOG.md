@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Lighting hides *Speed* while the effect is Monocolor, which has no animation.
+
 ## [0.1.1] - 2026-12-18
 
 ### Added

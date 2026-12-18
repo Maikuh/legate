@@ -5,7 +5,7 @@ import fs from "node:fs";
 const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(" ");
 const REAR = ["Y1", "Y2", "Y3", "M2", "M3"];
 let mode = "linux", fail = "", inputPlumber = false, autoLoad = false;
-let fanRestore = false;
+let fanRestore = false, effect = "monocolor";
 let fanPoints = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115], firmwareProfile = "Custom", kernelProfile = "Custom";
 const rear = Object.fromEntries(REAR.map(k => ["Map " + k, "Unassigned"]));
 const analog = { "Left Trigger": [0, 100], "Right Trigger": [0, 100], "Left Dead zone": [1], "Right Dead zone": [1], "Button layout": ["Swapped"] };
@@ -19,6 +19,8 @@ const api = {
   settings: () => [
     { id: "rumble_intensity", label: "Rumble", value: "high", options: ["off", "low", "medium", "high"] },
     { id: "enabled", label: "Rings", value: "true", options: ["false", "true"], light: true },
+    { id: "effect", label: "Effect", value: effect, options: ["monocolor", "breathe", "chroma", "rainbow"], light: true },
+    { id: "speed", label: "Speed", value: "40", options: ["0", "20", "40", "60", "80", "100"], light: true },
     { id: "brightness", label: "Brightness", value: "50", options: ["0", "10", "20", "30", "40", "50"], light: true },
     { id: "left_handle/imu_enabled", label: "Left gyro", value: "true", options: ["false", "true"] },
     { id: "right_gyro", label: "Right gyro", value: "true", options: ["false", "true"] },
@@ -36,7 +38,7 @@ const api = {
     { id: "pref/fan_restore", label: "fan_restore", value: String(fanRestore), section: "Prefs", options: ["false", "true"] },
     ...(inputPlumber ? [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }] : []),
   ],
-  change: (id, value) => { if (id === "controller_os") mode = value; if (id === "pref/auto_load") autoLoad = value === "true"; if (id === "pref/fan_restore") fanRestore = value === "true"; return ""; },
+  change: (id, value) => { if (id === "effect") effect = value; if (id === "controller_os") mode = value; if (id === "pref/auto_load") autoLoad = value === "true"; if (id === "pref/fan_restore") fanRestore = value === "true"; return ""; },
   thermal: () => firmwareProfile,
   telemetry: () => ({ cpu: 55, fan: 3300, profile: firmwareProfile, kernel: kernelProfile, ...(fanRestore ? { restore: "Restored your saved fan curve." } : {}) }),
   cooling: points => (fanPoints = points || fanPoints, {
@@ -107,6 +109,9 @@ const flush = async () => { for (let i = 0; i < 5; i++) await settle(); };
 render(); effects.splice(0).forEach(fn => fn()); await flush();
 assert.deepEqual(titles(), ["Back buttons", "Lighting", "Controller", "Power", "Cooling"]);
 assert.ok(!byLabel("Custom color"), "raw RGB row is not a control");
+assert.ok(!byLabel("Speed"), "speed hidden for a static colour");
+byLabel("Effect").props.onChange({ data: "breathe" }); await flush();
+assert.ok(byLabel("Speed"), "speed shown for an animated effect");
 colorRow().props.onChange({ data: "Custom" });
 byLabel("Pick by").props.onChange({ data: "hex" });
 const hex = render().find(e => e.type === "TextField");
