@@ -4,6 +4,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-18
+
 ### Changed
 
 - *Restore brightness after sleep* fades the rings in about half a second after the controller's driver is ready, instead of switching them on several seconds later.
