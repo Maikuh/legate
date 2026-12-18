@@ -67,7 +67,7 @@ The panel is one scrolling list.
 |---|---|---|
 | **Back buttons** | Firmware mapping for Y1, Y2, Y3, M2, M3 and the controller's Windows/Linux mode. Hidden while InputPlumber runs, because Steam then gets the back buttons as paddles; remap them in Steam instead. | Mappings verified with the diagnostic CLI |
 | **Layout, triggers & sticks** | Legion Space's *Switch button layout* (View ↔ Legion L, Menu ↔ Legion R), trigger travel, stick dead zones and response curves. Optional *Read when panel opens*. | Layout swap verified; analog writes verified by readback |
-| **Lighting** | Effect, brightness, 15 colour presets and Custom (hue/saturation strip or hex code). *Restore brightness after sleep* puts back the brightness Steam's sleep fade leaves at 0. | Verified; restore after sleep not yet verified |
+| **Lighting** | Effect, brightness, 15 colour presets and Custom (hue/saturation strip or hex code). *Restore brightness after sleep* puts back the brightness Steam's sleep fade leaves at 0. | Verified, including restore after sleep |
 | **Controller** | Rumble strength and style, alerts, touchpad, touch feedback, left and right gyro, *Sleep after* (5–60 min, both controllers). | Not yet verified on hardware |
 | **Power** | Limit charging to 80%, power button light, light while asleep. | Verified |
 | **Cooling** | Live CPU temperature and fan RPM, power profile, full fan speed, fan curve editor (Custom profile only), *Restore my curve at startup*. | Readout, full speed and curve editor verified; startup restore not yet verified |

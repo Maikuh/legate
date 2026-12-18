@@ -20,7 +20,7 @@ USB paths, hidraw and event numbers change between boots; the code discovers the
 
 | Feature | Observed | Not yet observed |
 |---|---|---|
-| Lighting | Presets, Custom by hue/saturation and by hex code change the rings | *Restore brightness after sleep* (see [Sleep and wake](#sleep-and-wake)) |
+| Lighting | Presets, Custom by hue/saturation and by hex code change the rings; *Restore brightness after sleep* brings them back after wake (see [Sleep and wake](#sleep-and-wake)) | Time from wake to lit rings, measured |
 | Button layout | Reads Swapped when set in Legion Space; off/on writes swap View/Legion L and Menu/Legion R; survives Windows ↔ Linux | Whether a hidraw reply exists for this record |
 | Rear mappings | See [Rear buttons](#rear-buttons) | Chords, other pairings, persistence across power cycles, the full Decky edit flow end to end |
 | Triggers, dead zones, curves | GETs on both sides (baseline below); writes verified by readback | Physical travel or response after a write |
@@ -85,7 +85,9 @@ Observed with `tools/legate-wake-log.py` and a `bpftrace` probe on `led_set_brig
 
 Inferred, not measured: Steam's restore on wake, if it tries one, lands while the LED is absent and is lost.
 
-*Restore brightness after sleep* in 0.3.0 did not restore anything: in the wake logger's record, no ring write followed the wake and the rings stayed at 0 until set by hand. Brightness had been at 0 for 18 minutes and was then set to 50 and 70 less than 15 seconds before the sleep. Inferred cause: 0.3.0 only remembered a value that held for 10 s, polled under the plugin lock that panel writes held, and so still remembered the long 0. The fix after 0.3.0 remembers a value seen on two polls in a row or written by Legate, polls without the lock, and checks the controller's own brightness after wake. It has not been run on the handheld.
+In the kernel log, one wake showed the disconnect before `PM: suspend exit` with no reset; another showed the USB core's reset (as with `persist`, on by default) and a disconnect 0.95 s later. Inferred: the controller restarts on wake, so host USB settings are unlikely to keep it connected. Not tested.
+
+*Restore brightness after sleep* in 0.3.0 did not restore anything: in the wake logger's record, no ring write followed the wake and the rings stayed at 0 until set by hand. Brightness had been at 0 for 18 minutes and was then set to 50 and 70 less than 15 seconds before the sleep. Inferred cause: 0.3.0 only remembered a value that held for 10 s, polled under the plugin lock that panel writes held, and so still remembered the long 0. The fix after 0.3.0 remembers a value seen on two polls in a row or written by Legate, polls without the lock, and checks the controller's own brightness after wake. With that fix (`0a22de9`) the rings came back after wake, several seconds after the controller reappeared. With `f2b0696`, which writes 0.5 s after the driver binds and fades in over about 0.35 s, the rings faded in and felt faster; the time was not measured.
 
 The panel showed the brightness from before sleep until a change made it read again: it only read the controller when first opened.
 
