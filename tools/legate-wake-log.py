@@ -51,8 +51,10 @@ CONFIG_REPLY = b"\x04\x00"
 REPLY_NAMES = {0x04: "SET_FEATURE", 0x0f: "GET_RGB", 0x10: "SET_RGB"}
 RGB_INDEX = {0x01: "all", 0x02: "mode", 0x03: "profile select", 0x04: "profile 1", 0x05: "profile 2", 0x06: "profile 3"}
 REPLY_BUDGET = 60
-KMSG_WORDS = ("17ef", "lenovo", "joystick_rings", "pm: ", "disconnect", "new full-speed", "new high-speed",
-              "reset full-speed", "reset high-speed", "hidraw", "inputplumber")
+# Plain "lenovo" also matches every ACPI table line at boot, so match the controller driver names only.
+KMSG_WORDS = ("17ef", "hid-lenovo-go", "lenovo_go", "joystick_rings", "pm: suspend", "pm: resume",
+              "usb disconnect", "new full-speed", "new high-speed", "reset full-speed", "reset high-speed",
+              "inputplumber")
 
 
 def read(path):

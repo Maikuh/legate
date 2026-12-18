@@ -94,6 +94,10 @@ class WakeLog(unittest.TestCase):
         self.assertEqual(wake.kmsg_line("6,1234,5123456,-;PM: suspend exit\n SUBSYSTEM=x"), "kernel [5.123] PM: suspend exit")
         self.assertEqual(wake.kmsg_line("6,1,2,-;usb 1-3: USB disconnect, device number 4"), "kernel [0.000] usb 1-3: USB disconnect, device number 4")
         self.assertIsNone(wake.kmsg_line("6,1,2,-;amdgpu: ring test passed"))
+        self.assertIsNone(wake.kmsg_line("6,1,4000,-;ACPI: SSDT 0x000000005AFF4000 008416 (v02 LENOVO CB-01)"))
+        self.assertIsNone(wake.kmsg_line("6,1,4000,-;PM: hibernation: Registered nosave memory"))
+        self.assertIsNone(wake.kmsg_line("6,1,2,-;hid-sensor-hub 0020:1022:0001.000C: hidraw5: SENSOR HUB"))
+        self.assertIsNotNone(wake.kmsg_line("3,1,2,-;leds go:rgb:joystick_rings: Failed to write RGB profile: -110"))
 
     def report(self, watcher, link):
         read, write = os.pipe()
