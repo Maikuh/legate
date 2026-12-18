@@ -10,6 +10,27 @@ python3 tools/legate-check.py
 
 `--details` also lists the interface behind each feature (power light variant, fan RPM and temperature sources, platform-profile owner, loaded modules), which is useful in bug reports. Each GitHub release attaches the script, so users can run it without cloning the repository (see the [README](../README.md#check-your-system)).
 
+## legate-wake-log.py
+
+Passive log for the rare case where the controllers stay off after a reboot or wake until the halves are detached and reattached. It sends nothing to the controller. It records changes in USB presence, driver binding and the vendor hidraw node, whether `04 3c` reports flow (stopping after 3 s of silence, as Legion Space's sleep watchdog does), changes in report bytes 4/7/8 (where Legion Space reads each half's link state), gamepad evdev activity, InputPlumber, and matching kernel messages. Each resume or device change adds 90 s of per-second counts. No key codes or keyboard input are logged. The log stays under about 4 MB (`/var/log/legate-wake.log` plus one rotated file).
+
+Install once and leave it running until the problem happens:
+
+```bash
+sudo install -m 755 tools/legate-wake-log.py /usr/local/bin/
+sudo install -m 644 tools/legate-wake-log.service /etc/systemd/system/
+sudo systemctl enable --now legate-wake-log
+```
+
+When the pads are dead, mark the moment, press a few buttons, then mark again after you reattach the halves:
+
+```bash
+sudo legate-wake-log.py --mark "pads dead"
+sudo legate-wake-log.py --mark "reattached"
+```
+
+Remove it with `sudo systemctl disable --now legate-wake-log` and delete the two installed files.
+
 ## Controller diagnostic
 
 `py_modules/legion_usb.py` doubles as a command-line diagnostic for the controller's configuration protocol, used to establish the results in [docs/hardware-record.md](../docs/hardware-record.md). Run it on the handheld with games, Decky's Legate panel and other controller tools closed:
