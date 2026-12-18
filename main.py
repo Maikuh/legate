@@ -313,7 +313,7 @@ def controller_mode():
 # fan_original: the firmware's own Custom fan table, saved at the first read so it can be restored.
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS = {"auto_load": False, "fan_restore": False, "fan_original": [], "fan_saved": []}
+PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": []}
 
 
 def prefs_file():
@@ -461,6 +461,76 @@ async def restore_loop():
                 body, RESTORE["toast"] = RESTORE["toast"], ""
                 await notify(body)
         await asyncio.sleep(RESTORE_POLL)
+
+
+RING_LED = "class/leds/go:rgb:joystick_rings"
+# Steam fades the rings to 0 about a second before sleep, so a value only counts once it has held this long.
+RING_STEADY = 10.0
+# The controller re-enumerates on wake; hid-lenovo-go warns that calls during probe lock the MCU.
+RING_SETTLE = 3.0
+RING_WAIT = 60.0
+RING_POLL = 1
+
+
+def asleep_seconds():
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+class RingKeeper:
+    """Puts back the ring brightness Steam faded to 0 for sleep and could not restore while the controller reconnected."""
+
+    def __init__(self):
+        self.steady = self.value = self.asleep = None
+        self.since = self.appeared = self.resumed_until = 0.0
+
+    def step(self, now, asleep, enabled=True):
+        """Returns the brightness written, or None."""
+        if self.asleep is not None and asleep - self.asleep > 1:
+            self.resumed_until, self.appeared = now + RING_WAIT, now
+        self.asleep = asleep
+        path = SYS / RING_LED / "brightness"
+        try:
+            value = int(path.read_text())
+        except (OSError, ValueError):
+            self.value = None
+            return None
+        if self.value is None:
+            self.appeared = now
+        if value != self.value:
+            self.value, self.since = value, now
+        if now >= self.resumed_until:
+            if now - self.since >= RING_STEADY:
+                self.steady = value
+            return None
+        # The controller can drop off USB again after a write lands, so stay watching until a lit value holds.
+        if value:
+            if now - self.since >= 2 * RING_SETTLE:
+                self.resumed_until = 0.0
+            return None
+        if not enabled or not self.steady or now - self.appeared < RING_SETTLE:
+            return None
+        path.write_text(f"{self.steady}\n")
+        self.value, self.since = self.steady, now
+        return self.steady
+
+
+RINGS = RingKeeper()
+
+
+def ring_step():
+    restored = RINGS.step(time.monotonic(), asleep_seconds(), read_prefs()["ring_restore"])
+    if restored is not None:
+        LOG.info("Ring brightness restored to %s after sleep", restored)
+
+
+async def ring_loop():
+    while True:
+        async with LOCK:
+            try:
+                await asyncio.to_thread(ring_step)
+            except (OSError, ValueError) as exc:
+                LOG.warning("Ring brightness check failed: %s", exc)
+        await asyncio.sleep(RING_POLL)
 
 
 def extra():
@@ -743,10 +813,12 @@ def read_firmware_panel(mode):
 class Plugin:
     async def _main(self):
         self.restore = asyncio.create_task(restore_loop())
+        self.rings = asyncio.create_task(ring_loop())
 
     async def _unload(self):
-        if getattr(self, "restore", None):
-            self.restore.cancel()
+        for task in (getattr(self, "restore", None), getattr(self, "rings", None)):
+            if task:
+                task.cancel()
         async with LOCK:
             RELAY.close()
 

@@ -20,7 +20,7 @@ USB paths, hidraw and event numbers change between boots; the code discovers the
 
 | Feature | Observed | Not yet observed |
 |---|---|---|
-| Lighting | Presets, Custom by hue/saturation and by hex code change the rings | — |
+| Lighting | Presets, Custom by hue/saturation and by hex code change the rings | *Restore brightness after sleep* (see [Sleep and wake](#sleep-and-wake)) |
 | Button layout | Reads Swapped when set in Legion Space; off/on writes swap View/Legion L and Menu/Legion R; survives Windows ↔ Linux | Whether a hidraw reply exists for this record |
 | Rear mappings | See [Rear buttons](#rear-buttons) | Chords, other pairings, persistence across power cycles, the full Decky edit flow end to end |
 | Triggers, dead zones, curves | GETs on both sides (baseline below); writes verified by readback | Physical travel or response after a write |
@@ -73,6 +73,17 @@ Both sides read identical records before any write: trigger `00 00` (0–100 %),
 ## Controller OS mode
 
 A watcher saw instance `.003B` report Linux at 0 s and Windows at 9 s, disappear at 16 s, and instance `.003C` report Linux at 17 s: the reset to Linux coincided with the interface being recreated. Which process triggered that rebind was not identified. InputPlumber's Legion Go driver sends no controller writes, so it is not the source.
+
+## Sleep and wake
+
+Observed with `tools/legate-wake-log.py` and a `bpftrace` probe on `led_set_brightness`, 2026-12-18:
+
+- About a second before suspend, Steam's `CLEDController` thread fades ring brightness to 0 through the LED's sysfs `brightness` (19 → 15 → … → 1, then repeated 0s). Effect and colour are left unchanged.
+- On every wake the controller drops off USB and re-enumerates, absent for about 2–4 s. The kernel sets the departing LED to 0, and the re-created LED reports brightness 0.
+- No later Steam write to the rings followed. The rings stayed dark with effect and colour kept until brightness was set by hand.
+- At boot the controller briefly re-enumerated as `17ef:61ed` before returning to `61eb`, while InputPlumber started. The source of that mode change was not identified.
+
+Inferred, not measured: Steam's restore on wake, if it tries one, lands while the LED is absent and is lost. *Restore brightness after sleep* was written from these observations and has not been run on the handheld.
 
 ## Known gaps
 

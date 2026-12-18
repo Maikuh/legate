@@ -4,6 +4,11 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- Lighting: *Restore brightness after sleep*, on by default. Steam fades the rings to 0 before sleep, and its restore can be lost while the controller reconnects after wake; Legate then puts back the brightness from before the fade.
+- `tools/legate-wake-log.py`: a log of the controller across boot, sleep and wake for diagnosing controllers or rings that stay off.
+
 ## [0.2.0] - 2026-12-18
 
 ### Changed

@@ -128,7 +128,7 @@ class Offline(unittest.TestCase):
             self.assertNotIn("pref/fan_original", {r["id"] for r in main.extra()})
             self.assertEqual({r["id"]: r for r in main.extra()}["pref/auto_load"]["value"], "true")
             (self.root / "settings/prefs.json").write_text("{broken")
-            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "fan_original": [], "fan_saved": []})
+            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": []})
             with self.assertRaises(ValueError):
                 main.update("pref/other", "true")
 
@@ -307,3 +307,89 @@ class Offline(unittest.TestCase):
         self.assertIsNone(main.legacy())
         (dev/"report_descriptor").write_bytes(bytes.fromhex("06a0ff0901a101"))
         self.assertEqual(main.legacy(),node)
+
+
+class Rings(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        override = patch.object(main, "SYS", self.root)
+        override.start()
+        self.addCleanup(override.stop)
+        self.led = self.root / main.RING_LED / "brightness"
+        self.keeper = main.RingKeeper()
+
+    def set(self, value):
+        if value is None:
+            self.led.unlink(missing_ok=True)
+        else:
+            self.led.parent.mkdir(parents=True, exist_ok=True)
+            self.led.write_text(f"{value}\n")
+
+    def steady_at(self, value, until=20.0):
+        self.set(value)
+        for now in range(int(until) + 1):
+            self.assertIsNone(self.keeper.step(float(now), 0.0))
+
+    def sleep_with_fade(self, now):
+        """Steam's fade, then sleep: monotonic time stands still, boottime jumps."""
+        self.set(5)
+        self.keeper.step(now, 0.0)
+        self.set(0)
+        self.keeper.step(now + .5, 0.0)
+
+    def test_restores_steady_brightness_after_reconnect(self):
+        self.steady_at(50)
+        self.sleep_with_fade(21.0)
+        self.set(None)
+        self.assertIsNone(self.keeper.step(22.0, 30.0))
+        self.set(0)
+        self.assertIsNone(self.keeper.step(25.0, 30.0), "waits for the MCU to settle")
+        self.assertIsNone(self.keeper.step(27.0, 30.0))
+        self.assertEqual(self.keeper.step(28.0, 30.0), 50)
+        self.assertEqual(self.led.read_text(), "50\n")
+
+    def test_rewrites_if_the_controller_drops_again(self):
+        self.steady_at(50)
+        self.sleep_with_fade(21.0)
+        self.keeper.step(22.0, 30.0)
+        self.assertEqual(self.keeper.step(25.0, 30.0), 50)
+        self.set(None)
+        self.keeper.step(26.0, 30.0)
+        self.set(0)
+        self.keeper.step(27.0, 30.0)
+        self.assertEqual(self.keeper.step(30.0, 30.0), 50)
+
+    def test_leaves_a_steam_restore_and_a_chosen_zero_alone(self):
+        self.steady_at(50)
+        self.sleep_with_fade(21.0)
+        self.set(40)
+        for now in range(22, 40):
+            self.assertIsNone(self.keeper.step(float(now), 30.0))
+        self.set(0)
+        for now in range(40, 60):
+            self.assertIsNone(self.keeper.step(float(now), 30.0), "window closed once Steam's value held")
+        self.sleep_with_fade(60.0)
+        self.keeper.step(61.0, 60.0)
+        self.assertIsNone(self.keeper.step(70.0, 60.0), "steady 0 is a choice")
+
+    def test_disabled_or_unknown_steady_does_nothing(self):
+        self.steady_at(50)
+        self.sleep_with_fade(21.0)
+        self.keeper.step(22.0, 30.0, enabled=False)
+        self.assertIsNone(self.keeper.step(30.0, 30.0, enabled=False))
+        fresh = main.RingKeeper()
+        self.set(0)
+        fresh.step(0.0, 0.0)
+        self.assertIsNone(fresh.step(5.0, 30.0))
+        self.assertEqual(self.led.read_text(), "0\n")
+
+    def test_window_expires(self):
+        self.steady_at(50)
+        self.sleep_with_fade(21.0)
+        self.set(None)
+        self.keeper.step(22.0, 30.0)
+        self.set(0)
+        self.keeper.step(22.0 + main.RING_WAIT + 1, 30.0)
+        self.assertIsNone(self.keeper.step(22.0 + main.RING_WAIT + 5, 30.0))
