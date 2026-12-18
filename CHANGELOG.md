@@ -4,6 +4,11 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Fixed
+
+- *Restore brightness after sleep* did nothing when the brightness had been changed shortly before sleep. It now remembers the brightness from before Steam's fade, asks the controller for its real brightness after wake (the driver's value can show a write that never reached it), and retries up to three times.
+- The panel showed values from before sleep until something was changed. It now reads the controller again when reopened after 30 seconds.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

@@ -83,7 +83,11 @@ Observed with `tools/legate-wake-log.py` and a `bpftrace` probe on `led_set_brig
 - No later Steam write to the rings followed. The rings stayed dark with effect and colour kept until brightness was set by hand.
 - At boot the controller briefly re-enumerated as `17ef:61ed` before returning to `61eb`, while InputPlumber started. The source of that mode change was not identified.
 
-Inferred, not measured: Steam's restore on wake, if it tries one, lands while the LED is absent and is lost. *Restore brightness after sleep* was written from these observations and has not been run on the handheld.
+Inferred, not measured: Steam's restore on wake, if it tries one, lands while the LED is absent and is lost.
+
+*Restore brightness after sleep* in 0.3.0 did not restore anything: in the wake logger's record, no ring write followed the wake and the rings stayed at 0 until set by hand. Brightness had been at 0 for 18 minutes and was then set to 50 and 70 less than 15 seconds before the sleep. Inferred cause: 0.3.0 only remembered a value that held for 10 s, polled under the plugin lock that panel writes held, and so still remembered the long 0. The fix after 0.3.0 remembers a value seen on two polls in a row or written by Legate, polls without the lock, and checks the controller's own brightness after wake. It has not been run on the handheld.
+
+The panel showed the brightness from before sleep until a change made it read again: it only read the controller when first opened.
 
 ## Known gaps
 

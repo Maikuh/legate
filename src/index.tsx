@@ -7,12 +7,12 @@ import { Controller } from "./Controller";
 import { Cooling } from "./Cooling";
 import { Device } from "./Device";
 import { Virtual } from "./Virtual";
-import { getState, refreshSettings, rpc, run, useStore } from "./store";
+import { getState, isStale, refreshSettings, rpc, run, useStore } from "./store";
 
 function Panel() {
   const { rows, busy, note } = useStore();
   useEffect(() => {
-    if (!getState().rows.length) void run("refresh", () => refreshSettings());
+    if (!getState().rows.length || isStale()) void run("refresh", () => refreshSettings());
   }, []);
   const find = (id: string) => rows.find(r => r.id === id);
   return <>

@@ -309,7 +309,10 @@ class Offline(unittest.TestCase):
         self.assertEqual(main.legacy(),node)
 
 
+
 class Rings(unittest.TestCase):
+    """The LED file stands in for the driver cache; `hardware` is what the controller holds."""
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -318,7 +321,14 @@ class Rings(unittest.TestCase):
         override.start()
         self.addCleanup(override.stop)
         self.led = self.root / main.RING_LED / "brightness"
-        self.keeper = main.RingKeeper()
+        self.hardware = 0
+        self.queries = 0
+        self.lands = True
+        self.keeper = main.RingKeeper(query=self.query)
+
+    def query(self):
+        self.queries += 1
+        self.set(self.hardware)
 
     def set(self, value):
         if value is None:
@@ -327,69 +337,120 @@ class Rings(unittest.TestCase):
             self.led.parent.mkdir(parents=True, exist_ok=True)
             self.led.write_text(f"{value}\n")
 
-    def steady_at(self, value, until=20.0):
+    def step(self, now, asleep, enabled=True):
+        written = self.keeper.step(now, asleep, enabled)
+        if written is not None and self.lands:
+            self.hardware = written
+        return written
+
+    def lit_then_sleep(self, value=50, fade=True):
         self.set(value)
-        for now in range(int(until) + 1):
-            self.assertIsNone(self.keeper.step(float(now), 0.0))
+        self.hardware = value
+        self.step(-1.0, 0.0)
+        self.step(0.0, 0.0)
+        if fade:
+            self.set(5)
+            self.step(1.0, 0.0)
+            self.set(0)
+            self.hardware = 0
+            self.step(1.5, 0.0)
 
-    def sleep_with_fade(self, now):
-        """Steam's fade, then sleep: monotonic time stands still, boottime jumps."""
+    def reconnect(self, now):
+        """Wake: the controller drops off USB and comes back with brightness 0."""
+        self.set(None)
+        self.assertIsNone(self.step(now, 30.0))
+        self.set(0)
+        self.hardware = 0
+        self.assertIsNone(self.step(now + 1, 30.0))
+
+    def test_restores_the_brightness_from_before_the_fade(self):
+        self.lit_then_sleep(70)
+        self.reconnect(2.0)
+        self.assertIsNone(self.step(5.0, 30.0), "waits for the MCU to settle")
+        self.assertEqual(self.step(6.0, 30.0), 70)
+        self.assertEqual(self.led.read_text(), "70\n")
+        self.assertIsNone(self.step(9.0, 30.0))
+        self.assertEqual(self.queries, 2, "asked the controller before writing and after")
+        self.assertIsNone(self.step(20.0, 30.0))
+        self.assertEqual(self.queries, 2, "done once the controller confirms")
+
+    def test_a_brightness_set_seconds_before_sleep_is_used(self):
+        self.set(50)
+        self.step(-3.0, 0.0)
+        self.step(-2.0, 0.0)
+        self.set(70)
+        self.keeper.remember(70)
+        self.step(-1.5, 0.0)
         self.set(5)
-        self.keeper.step(now, 0.0)
+        self.step(-1.0, 0.0)
         self.set(0)
-        self.keeper.step(now + .5, 0.0)
+        self.step(-0.5, 0.0)
+        self.reconnect(2.0)
+        self.assertEqual(self.step(6.0, 30.0), 70)
 
-    def test_restores_steady_brightness_after_reconnect(self):
-        self.steady_at(50)
-        self.sleep_with_fade(21.0)
-        self.set(None)
-        self.assertIsNone(self.keeper.step(22.0, 30.0))
-        self.set(0)
-        self.assertIsNone(self.keeper.step(25.0, 30.0), "waits for the MCU to settle")
-        self.assertIsNone(self.keeper.step(27.0, 30.0))
-        self.assertEqual(self.keeper.step(28.0, 30.0), 50)
-        self.assertEqual(self.led.read_text(), "50\n")
+    def test_fade_steps_are_not_remembered(self):
+        self.lit_then_sleep(50)
+        self.assertEqual(self.keeper.lit, 50)
 
-    def test_rewrites_if_the_controller_drops_again(self):
-        self.steady_at(50)
-        self.sleep_with_fade(21.0)
-        self.keeper.step(22.0, 30.0)
-        self.assertEqual(self.keeper.step(25.0, 30.0), 50)
-        self.set(None)
-        self.keeper.step(26.0, 30.0)
-        self.set(0)
-        self.keeper.step(27.0, 30.0)
-        self.assertEqual(self.keeper.step(30.0, 30.0), 50)
+    def test_a_missed_end_of_fade_still_counts(self):
+        self.lit_then_sleep(60, fade=False)
+        self.reconnect(2.0)
+        self.assertEqual(self.step(6.0, 30.0), 60)
 
-    def test_leaves_a_steam_restore_and_a_chosen_zero_alone(self):
-        self.steady_at(50)
-        self.sleep_with_fade(21.0)
+    def test_retries_while_writes_do_not_land(self):
+        self.lit_then_sleep(50)
+        self.reconnect(2.0)
+        self.lands = False
+        self.assertEqual(self.step(6.0, 30.0), 50)
+        self.assertEqual(self.led.read_text(), "50\n", "the cache shows the write even though it was lost")
+        self.assertIsNone(self.step(7.0, 30.0))
+        self.assertEqual(self.step(9.0, 30.0), 50)
+        self.assertEqual(self.step(12.0, 30.0), 50)
+        self.assertIsNone(self.step(15.0, 30.0), "gives up after three attempts")
+        self.assertIsNone(self.step(18.0, 30.0))
+
+    def test_a_cache_that_says_lit_is_checked_against_the_controller(self):
+        self.lit_then_sleep(50)
+        self.reconnect(2.0)
+        self.set(50)
+        self.assertEqual(self.step(6.0, 30.0), 50, "Steam's lost restore only changed the cache")
+
+    def test_leaves_a_steam_restore_alone(self):
+        self.lit_then_sleep(50)
+        self.reconnect(2.0)
         self.set(40)
-        for now in range(22, 40):
-            self.assertIsNone(self.keeper.step(float(now), 30.0))
-        self.set(0)
-        for now in range(40, 60):
-            self.assertIsNone(self.keeper.step(float(now), 30.0), "window closed once Steam's value held")
-        self.sleep_with_fade(60.0)
-        self.keeper.step(61.0, 60.0)
-        self.assertIsNone(self.keeper.step(70.0, 60.0), "steady 0 is a choice")
+        self.hardware = 40
+        self.assertIsNone(self.step(6.0, 30.0))
+        self.assertEqual(self.led.read_text(), "40\n")
 
-    def test_disabled_or_unknown_steady_does_nothing(self):
-        self.steady_at(50)
-        self.sleep_with_fade(21.0)
-        self.keeper.step(22.0, 30.0, enabled=False)
-        self.assertIsNone(self.keeper.step(30.0, 30.0, enabled=False))
-        fresh = main.RingKeeper()
-        self.set(0)
-        fresh.step(0.0, 0.0)
-        self.assertIsNone(fresh.step(5.0, 30.0))
+    def test_a_long_chosen_zero_is_left_alone(self):
+        self.lit_then_sleep(50)
+        for now in range(2, 40):
+            self.step(float(now), 0.0)
+        self.reconnect(41.0)
+        self.assertIsNone(self.step(50.0, 30.0))
+        self.assertEqual(self.queries, 0)
+
+    def test_disabled_does_nothing(self):
+        self.lit_then_sleep(50)
+        self.reconnect(2.0)
+        self.assertIsNone(self.step(6.0, 30.0, enabled=False))
         self.assertEqual(self.led.read_text(), "0\n")
 
     def test_window_expires(self):
-        self.steady_at(50)
-        self.sleep_with_fade(21.0)
+        self.lit_then_sleep(50)
         self.set(None)
-        self.keeper.step(22.0, 30.0)
+        self.step(2.0, 30.0)
         self.set(0)
-        self.keeper.step(22.0 + main.RING_WAIT + 1, 30.0)
-        self.assertIsNone(self.keeper.step(22.0 + main.RING_WAIT + 5, 30.0))
+        self.assertIsNone(self.step(2.0 + main.RING_WAIT + 1, 30.0))
+        self.assertIsNone(self.step(2.0 + main.RING_WAIT + 5, 30.0))
+
+    def test_legate_brightness_writes_are_remembered(self):
+        root = "class/leds/go:rgb:joystick_rings/"
+        for name, value in (("brightness", "50"), ("max_brightness", "100"), ("multi_index", "red green blue"),
+                            ("multi_intensity", "0 100 0"), ("multi_max_intensity", "100 100 100")):
+            (self.root / root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / root / name).write_text(value)
+        with patch.object(main, "RINGS", self.keeper):
+            main.write("brightness", "80")
+        self.assertEqual(self.keeper.lit, 80)

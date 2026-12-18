@@ -80,9 +80,15 @@ export async function run<T>(label: string, task: () => Promise<T>): Promise<T |
   }
 }
 
+// Values can change while the panel is closed (Steam lighting, sleep), so reopening rereads them.
+const STALE_MS = 30_000;
+let refreshedAt = 0;
+export const isStale = () => Date.now() - refreshedAt > STALE_MS;
+
 export async function refreshSettings(message = "") {
   try {
     const rows = await rpc.settings();
+    refreshedAt = Date.now();
     update({
       rows,
       note: rows.length ? message : "No Legion controller found. Connect both controllers and check the hid-lenovo-go driver.",
