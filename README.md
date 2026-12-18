@@ -1,6 +1,6 @@
 # Legate
 
-Decky Loader plugin that brings Legion Space's controller, lighting, power and fan settings to the original Lenovo Legion Go (83E1) on SteamOS-style Linux. It talks to the hardware through the kernel's `hid-lenovo-go` driver, the controller's own configuration protocol and Lenovo's ACPI methods. No Windows software is needed or bundled.
+Decky Loader plugin with controller, lighting, power and fan settings for the original Lenovo Legion Go (83E1) on SteamOS-style Linux, covering many of the same settings as Lenovo's Legion Space app. It talks to the hardware through the kernel's `hid-lenovo-go` driver, the controller's own configuration protocol and Lenovo's ACPI methods.
 
 Developed against one handheld: Legion Go 83E1, BIOS N3CN40WW, CachyOS (kernel 7.3, InputPlumber, power-profiles-daemon). Other setups may work but are untested.
 

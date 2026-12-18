@@ -4,7 +4,7 @@ How Legate is put together and the rules the code follows. Wire formats are in [
 
 ## Scope
 
-Legate brings Legion Space's controller, lighting, power and fan settings to Decky on SteamOS-style Linux for the original Legion Go (83E1). It favours the stock kernel, native firmware settings and minimal setup.
+Legate is a Decky plugin with controller, lighting, power and fan settings for the original Legion Go (83E1) on SteamOS-style Linux, modelled on what Legion Space offers. It favours the stock kernel, native firmware settings and minimal setup.
 
 - In scope: lighting, vibration, touchpad, gyro, sleep timer, rear-button mapping, trigger travel, stick dead zones and curves, button layout, power-button light, charge limit, fan profile and curve.
 - Out of scope: game launcher, resolution and frame limiting, BIOS settings (including UMA frame buffer), firmware updates, Go S and Go 2.
