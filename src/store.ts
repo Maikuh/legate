@@ -21,6 +21,7 @@ export const rpc = {
   thermal: callable<[string | null, string], string>("thermal"),
   cooling: callable<[number[] | null, number[]], Fan>("cooling"),
   telemetry: callable<[], Telemetry>("telemetry"),
+  frontendReady: callable<[], string[]>("frontend_ready"),
 };
 
 // Decky Loader drops the Python message (it reads `error` where the backend sends `message`),

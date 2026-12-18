@@ -84,9 +84,9 @@ When the kernel exposes a platform profile, power-profiles-daemon and Steam's pe
 
 ## Preferences and startup work
 
-Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table ever read, so it can be restored) and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
+Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored) and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
 
-`_main` starts the fan restore loop. While a restore is pending it checks every 10 s, under the lock, for firmware Custom with full speed off, compares the table with `fan_saved` and writes it once with readback. One attempt per boot, or again when the toggle is turned on. Its status reaches the UI through the telemetry RPC.
+`_main` starts the fan restore loop. While *Restore my curve at startup* is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts raised before the frontend has loaded are queued (last three) and handed over by the `frontend_ready` RPC it calls at load.
 
 ## Errors
 

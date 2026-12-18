@@ -161,44 +161,99 @@ class Offline(unittest.TestCase):
     def test_restore_step(self):
         firmware=[5,5,5,10,30,55,70,85,100,115]
         saved=list(main.fan.DEFAULT)
+        table={"now": list(firmware)}
+        writes=[]
+        def apply(points, expected, original):
+            writes.append((list(points), list(expected), list(original)))
+            table["now"]=list(points)
+        def step(profile="Custom", full=False):
+            with patch.object(main.fan, "thermal", return_value=profile), \
+                 patch.object(main.power, "full_speed", return_value=full), \
+                 patch.object(main.fan, "current", side_effect=lambda: tuple(table["now"])), \
+                 patch.object(main.fan, "apply", side_effect=apply):
+                main.restore_step()
+            return main.RESTORE["note"]
         with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}), \
-             patch.dict(main.RESTORE, {"pending": True, "note": ""}):
+             patch.dict(main.RESTORE, {"restored": False, "blocked": False, "note": ""}):
             main.write_pref("fan_original", firmware)
-            main.write_pref("fan_saved", saved)
-            with patch.object(main.fan, "thermal") as thermal:
-                self.assertTrue(main.restore_step(), "toggle off: nothing to do")
-                thermal.assert_not_called()
+            self.assertEqual(step(), "", "toggle off: nothing to do")
             main.update("pref/fan_restore", "true")
-            self.assertTrue(main.RESTORE["pending"])
-            with patch.object(main.fan, "thermal", return_value="Balanced"), \
-                 patch.object(main.fan, "apply") as apply:
-                self.assertFalse(main.restore_step(), "waits for Custom")
-                apply.assert_not_called()
-                self.assertIn("when Custom is selected", main.RESTORE["note"])
+            self.assertIn("Nothing to restore yet", step(), "toggle on without a saved curve says so")
+            main.write_pref("fan_saved", saved)
+            self.assertIn("when Custom is selected", step(profile="Balanced"))
+            self.assertIn("when Full fan speed is off", step(full=True))
+            self.assertEqual(writes, [])
+            self.assertEqual(step(), "Restored your saved fan curve.")
+            self.assertEqual(writes[-1], (saved, firmware, firmware))
+            step()
+            self.assertEqual(len(writes), 1, "no rewrite while the curve is in place")
+            table["now"]=list(firmware)
+            self.assertIn("Re-applied", step(), "firmware reset after boot or sleep is undone")
+            self.assertEqual(len(writes), 2)
+            table["now"]=list(main.fan.PRESETS["Maximum"])
+            self.assertIn("changed outside Legate", step(), "another tool's curve is left alone")
+            self.assertEqual(len(writes), 2)
+
+    def test_restore_failure_stops_until_toggled(self):
+        firmware=[5,5,5,10,30,55,70,85,100,115]
+        with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}), \
+             patch.dict(main.RESTORE, {"restored": False, "blocked": False, "note": ""}):
+            main.write_pref("fan_original", firmware)
+            main.write_pref("fan_saved", list(main.fan.DEFAULT))
+            main.update("pref/fan_restore", "true")
             with patch.object(main.fan, "thermal", return_value="Custom"), \
-                 patch.object(main.power, "full_speed", return_value=True), \
-                 patch.object(main.fan, "apply") as apply:
-                self.assertFalse(main.restore_step(), "waits for full speed off")
-                apply.assert_not_called()
-            with patch.object(main.fan, "thermal", return_value="Custom"), \
-                 patch.object(main.fan, "current", return_value=tuple(firmware)), \
-                 patch.object(main.fan, "apply") as apply, \
-                 patch.object(main.power, "full_speed", return_value=False):
-                self.assertTrue(main.restore_step())
-                apply.assert_called_once_with(saved, firmware, firmware)
-                self.assertEqual(main.RESTORE["note"], "Restored your saved fan curve.")
-            with patch.object(main.fan, "thermal", return_value="Custom"), \
-                 patch.object(main.fan, "current", return_value=tuple(saved)), \
                  patch.object(main.power, "full_speed", return_value=False), \
-                 patch.object(main.fan, "apply") as apply:
-                self.assertTrue(main.restore_step())
-                apply.assert_not_called()
-            with patch.object(main.fan, "thermal", return_value="Custom"), \
                  patch.object(main.fan, "current", return_value=tuple(firmware)), \
-                 patch.object(main.power, "full_speed", return_value=False), \
                  patch.object(main.fan, "apply", side_effect=OSError("Fan readback did not match")):
-                self.assertTrue(main.restore_step(), "one attempt per boot, no write loop")
-                self.assertIn("Couldn't restore", main.RESTORE["note"])
+                main.restore_step()
+            self.assertTrue(main.RESTORE["blocked"])
+            self.assertIn("Couldn't restore", main.RESTORE["note"])
+            main.update("pref/fan_restore", "true")
+            self.assertFalse(main.RESTORE["blocked"])
+
+    def test_restore_toasts_wait_for_the_frontend(self):
+        import asyncio
+        emitted = []
+        class Decky:
+            async def emit(self, event, *args):
+                emitted.append((event, *args))
+        with patch.dict(main.TOASTS, {"ready": False, "queue": []}), patch.object(main, "decky", Decky()):
+            for n in range(5):
+                asyncio.run(main.notify(f"toast {n}"))
+            self.assertEqual(emitted, [], "nothing is emitted before the frontend loads")
+            self.assertEqual(asyncio.run(main.Plugin().frontend_ready()), ["toast 2", "toast 3", "toast 4"])
+            self.assertEqual(main.TOASTS["queue"], [])
+            asyncio.run(main.notify("Restored your saved fan curve."))
+            self.assertEqual(emitted, [("toast", "Restored your saved fan curve.")])
+
+    def test_restore_step_raises_a_toast_only_for_writes(self):
+        firmware=[5,5,5,10,30,55,70,85,100,115]
+        with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}), \
+             patch.dict(main.RESTORE, {"restored": False, "blocked": False, "note": "", "toast": ""}):
+            main.write_pref("fan_original", firmware)
+            main.write_pref("fan_saved", list(main.fan.DEFAULT))
+            main.update("pref/fan_restore", "true")
+            with patch.object(main.fan, "thermal", return_value="Balanced"):
+                main.restore_step()
+            self.assertEqual(main.RESTORE["toast"], "", "waiting is shown in the panel only")
+            with patch.object(main.fan, "thermal", return_value="Custom"), \
+                 patch.object(main.power, "full_speed", return_value=False), \
+                 patch.object(main.fan, "current", return_value=tuple(firmware)), \
+                 patch.object(main.fan, "apply"):
+                main.restore_step()
+            self.assertEqual(main.RESTORE["toast"], "Restored your saved fan curve.")
+
+    def test_legion_space_curve_is_never_taken_as_firmware_default(self):
+        firmware=(5,5,5,10,30,55,70,85,100,115)
+        with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}), \
+             patch.object(main.fan, "apply"):
+            with patch.object(main.fan, "current", return_value=main.fan.DEFAULT):
+                self.assertEqual(main.fan_table(None, [])["original"], [], "a written curve is not the firmware's")
+                main.fan_table(list(main.fan.DEFAULT), list(main.fan.DEFAULT))
+            self.assertEqual(main.read_prefs()["fan_saved"], list(main.fan.DEFAULT), "so it is restorable")
+            main.write_pref("fan_original", list(main.fan.DEFAULT))
+            with patch.object(main.fan, "current", return_value=firmware):
+                self.assertEqual(main.fan_table(None, [])["original"], list(firmware), "a bad record is replaced")
 
     def test_right_gyro_bypasses_driver_alias(self):
         root = "bus/hid/drivers/hid-lenovo-go/0003:17EF:61EB.0001/"

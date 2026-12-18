@@ -15,6 +15,7 @@ const record = name => name in rear
   : { values: analog[name], token: token(name, analog[name]), transport: "usb" };
 const calls = [];
 const api = {
+  frontend_ready: () => ["Restored your saved fan curve."],
   settings: () => [
     { id: "rumble_intensity", label: "Rumble", value: "high", options: ["off", "low", "medium", "high"] },
     { id: "enabled", label: "Rings", value: "true", options: ["false", "true"], light: true },
@@ -61,8 +62,14 @@ const api = {
     return record(name);
   },
 };
+const listeners = {}, toasts = [];
 globalThis.window = { __DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit: {
-  connect: () => ({ _version: 3, callable: name => async (...args) => { calls.push([name, ...args]); return api[name](...args); } }),
+  connect: () => ({
+    _version: 3, callable: name => async (...args) => { calls.push([name, ...args]); return api[name](...args); },
+    addEventListener: (event, fn) => (listeners[event] = fn),
+    removeEventListener: event => delete listeners[event],
+    toaster: { toast: data => toasts.push(data) },
+  }),
 } };
 const effects = [];
 globalThis.SP_REACT = { useSyncExternalStore: (_, get) => get(), useEffect: fn => effects.push(fn), createContext: undefined, createElement: () => null };
@@ -71,6 +78,12 @@ globalThis.DFL = Object.fromEntries(["PanelSection", "PanelSectionRow", "ButtonI
 
 const plugin = (await import("data:text/javascript;base64," + Buffer.from(fs.readFileSync("dist/index.js")).toString("base64"))).default();
 const settle = () => new Promise(r => setTimeout(r, 0));
+await settle();
+assert.deepEqual(toasts.map(t => [t.title, t.body]), [["Legate", "Restored your saved fan curve."]], "toast queued before load is shown");
+listeners.toast("Re-applied your saved curve after the firmware reset it.");
+assert.equal(toasts.at(-1).body, "Re-applied your saved curve after the firmware reset it.", "emitted toast is shown while the panel is closed");
+plugin.onDismount();
+assert.equal(listeners.toast, undefined, "listener removed on unload");
 
 function render() {
   const out = [];

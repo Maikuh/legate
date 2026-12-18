@@ -4,6 +4,16 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- A Steam notification when *Restore my curve at startup* restores or re-applies the curve, or fails, even with the Legate panel closed.
+
+### Fixed
+
+- *Restore my curve at startup* did nothing when a Legion Space curve was already active the first time the fan editor opened: that curve was recorded as the firmware default, so saving it left nothing to restore. A Legion Space curve is no longer taken as the firmware default, and a wrongly recorded one is discarded.
+- *Restore my curve at startup* now keeps checking and re-applies the saved curve when the firmware goes back to its default table later, not only once after boot. It never overwrites a curve written by another tool.
+- The note under *Restore my curve at startup* says when there is no saved curve to restore.
+
 ## [0.1.0] - 2026-12-18
 
 First release.

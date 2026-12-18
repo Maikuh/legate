@@ -20,6 +20,7 @@ try:
     import decky
     LOG = decky.logger
 except ImportError:
+    decky = None
     LOG = logging.getLogger("Legate")
 
 
@@ -311,6 +312,7 @@ def controller_mode():
 
 # fan_original: the firmware's own Custom fan table, saved at the first read so it can be restored.
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
+# A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
 PREFS = {"auto_load": False, "fan_restore": False, "fan_original": [], "fan_saved": []}
 
 
@@ -339,13 +341,22 @@ KERNEL_PROFILES = {"low-power": "Quiet", "quiet": "Quiet", "balanced": "Balanced
 GAMEZONE = "lenovo-wmi-gamezone"
 
 
-def fan_table(points, expected):
+def firmware_table():
+    """The saved firmware default, dropping one recorded from a curve another tool had written."""
     original = read_prefs()["fan_original"]
+    if original and fan.valid(original):
+        write_pref("fan_original", [])
+        return []
+    return original
+
+
+def fan_table(points, expected):
+    original = firmware_table()
     if points is not None:
         fan.apply(points,expected,original)
-        write_pref("fan_saved", [] if list(points)==original else list(points))
+        write_pref("fan_saved", [] if original and list(points)==original else list(points))
     current = list(fan.current())
-    if not original:
+    if not original and not fan.valid(current):
         original = current
         write_pref("fan_original", current)
     return dict(points=current, original=original, presets={k:list(v) for k,v in fan.PRESETS.items()},
@@ -380,44 +391,75 @@ def input_manager(proc=Path("/proc")):
 
 
 # The firmware reloads its default curve at boot. Legion Space replays its saved curve from a settings getter, not at boot.
-RESTORE = {"pending": True, "note": ""}
+RESTORE = {"restored": False, "blocked": False, "note": "", "toast": ""}
+# Toasts raised before the frontend has loaded wait here until it asks for them.
+TOASTS = {"ready": False, "queue": []}
 RESTORE_POLL = 10
 
 
+def reverted(current, original):
+    """True when the firmware is back on its own table rather than another tool's curve."""
+    return current==original if original else not fan.valid(current)
+
+
 def restore_step():
-    """One restore attempt. Returns True when nothing is left to do this boot."""
+    """Keep the saved curve in place: write it once after boot and again if the firmware resets it."""
     prefs = read_prefs()
     saved = prefs["fan_saved"]
-    if not prefs["fan_restore"] or not saved:
+    if not prefs["fan_restore"]:
         RESTORE["note"] = ""
-        return True
+        return
+    if not saved:
+        RESTORE["note"] = "Nothing to restore yet. Save a Legion Space curve and it is re-applied after every reboot."
+        return
     if fan.thermal()!="Custom":
-        RESTORE["note"] = "Your saved curve will be restored when Custom is selected."
-        return False
+        if not RESTORE["restored"]:
+            RESTORE["note"] = "Your saved curve will be restored when Custom is selected."
+        return
     # Legion Space's replay also skips the table while full speed is on.
     if power.full_speed(SYS):
-        RESTORE["note"] = "Your saved curve will be restored when Full fan speed is off."
-        return False
+        if not RESTORE["restored"]:
+            RESTORE["note"] = "Your saved curve will be restored when Full fan speed is off."
+        return
+    current = list(fan.current())
+    if current==saved:
+        if not RESTORE["restored"]:
+            RESTORE.update(restored=True, note="Your saved curve is active.")
+        return
+    original = firmware_table()
+    if RESTORE["restored"] and not reverted(current, original):
+        RESTORE["note"] = "The fan curve was changed outside Legate, so it was left alone."
+        return
     try:
-        current = list(fan.current())
-        if current!=saved:
-            fan.apply(saved,current,prefs["fan_original"])
-            RESTORE["note"] = "Restored your saved fan curve."
-        else:
-            RESTORE["note"] = ""
+        fan.apply(saved,current,original)
     except (OSError, ValueError) as exc:
-        RESTORE["note"] = f"Couldn't restore your saved curve: {exc}"
-    return True
+        RESTORE.update(blocked=True, note=f"Couldn't restore your saved curve: {exc}", toast=f"Couldn't restore your fan curve: {exc}")
+        LOG.warning("Fan curve restore failed: %s", exc)
+        return
+    again = RESTORE["restored"]
+    note = "Re-applied your saved curve after the firmware reset it." if again else "Restored your saved fan curve."
+    RESTORE.update(restored=True, note=note, toast=note)
+    LOG.info("Fan curve %s: %s -> %s", "re-applied" if again else "restored", current, saved)
+
+
+async def notify(body):
+    if TOASTS["ready"] and decky:
+        await decky.emit("toast", body)
+    else:
+        TOASTS["queue"] = (TOASTS["queue"] + [body])[-3:]
 
 
 async def restore_loop():
     while True:
-        if RESTORE["pending"] and fan.available(SYS):
+        if not RESTORE["blocked"] and fan.available(SYS):
             async with LOCK:
                 try:
-                    RESTORE["pending"] = not await asyncio.to_thread(restore_step)
+                    await asyncio.to_thread(restore_step)
                 except (OSError, ValueError) as exc:
                     LOG.warning("Fan restore check failed: %s", exc)
+            if RESTORE["toast"]:
+                body, RESTORE["toast"] = RESTORE["toast"], ""
+                await notify(body)
         await asyncio.sleep(RESTORE_POLL)
 
 
@@ -485,7 +527,7 @@ def update(key,value):
             raise ValueError("Unknown preference")
         write_pref(key[5:], value=="true")
         if key=="pref/fan_restore":
-            RESTORE.update(pending=value=="true", note="")
+            RESTORE.update(restored=False, blocked=False, note="")
         return ""
     if key in ("charge_limit","power_light","sleep_light","full_speed"):
         if value not in ("true","false"):
@@ -738,6 +780,13 @@ class Plugin:
             if not fan.available(SYS):
                 raise ValueError("Fan controls unavailable")
             return await asyncio.to_thread(fan_table,points,expected)
+
+    @logged
+    async def frontend_ready(self):
+        """Called when the frontend loads: hands over queued toasts and lets later ones be emitted."""
+        queued, TOASTS["queue"] = TOASTS["queue"], []
+        TOASTS["ready"] = True
+        return queued
 
     @logged
     async def telemetry(self):

@@ -41,7 +41,7 @@ The editor mirrors Legion Space's fan page for the original Go. Everything below
 (Legion Space shows 4100, 5300 and 5900 rpm; the stored levels 55, 71 and 79 are ×75 here.)
 
 1. Open **Legate → Cooling → Show power and fan settings**. The **Now** line shows CPU temperature and fan RPM while the section is open.
-2. With the profile at **Custom**, press **Edit fan curve**. The current table opens as-is. The first table ever read is saved as **Firmware default**. On the test unit it is 375, 375, 375, 750, 2250, 4125, 5250, 6375, 7500, 8625 rpm: much quieter at low temperatures than anything Legion Space offers.
+2. With the profile at **Custom**, press **Edit fan curve**. The current table opens as-is. The first table read that is not one of Legion Space's curves is saved as **Firmware default** (a Legion Space curve can only be one a tool wrote earlier). On the test unit it is 375, 375, 375, 750, 2250, 4125, 5250, 6375, 7500, 8625 rpm: much quieter at low temperatures than anything Legion Space offers.
 3. Pick a **Curve** (Legion Space default, Quietest, Maximum, Firmware default) or change single points. Changing a point moves the others onto allowed speeds so the curve keeps rising.
 4. **Save fan curve** checks that the table hasn't changed since it was read, writes it, then reads it back. **Discard** returns to the current table. **Done** closes the editor.
 
@@ -51,7 +51,7 @@ Run only one fan or power tool that writes these settings at a time. The ACPI en
 
 ## Restore at startup
 
-**Restore my curve at startup** (off by default) re-applies the curve you last saved after a reboot. The plugin remembers each curve whose readback verified; saving Firmware default clears it. When Decky starts, the plugin waits until the firmware reports Custom with Full fan speed off (checking every 10 s), compares the firmware table with the saved curve, writes it once if they differ and verifies the readback. A failure shows a note under the toggle and is not retried until the next boot or until the toggle is turned on again. Waking from sleep is not handled.
+**Restore my curve at startup** (off by default) keeps the curve you last saved in place. The plugin remembers each curve whose readback verified; saving Firmware default clears it. Every 10 s while the firmware reports Custom with Full fan speed off, it compares the firmware table with the saved curve. After boot it writes the saved curve once if they differ. Later it writes it again only if the firmware has gone back to its own default table (for example after a reset), never over a curve another tool wrote. Every write is verified by readback. Each restore, re-apply or failure also shows as a Steam notification, even when the Legate panel is closed. A failure stops further attempts until the next boot or until the toggle is turned on again. The note under the toggle shows the current state, including when there is nothing to restore yet.
 
 Legion Space does the same from a different trigger. It keeps saved curves on disk (`fanCurve` in its ini) and re-sends the saved curve whenever its Performance settings page loads or refreshes, only in Custom with full speed off, capping levels at 100 and without readback. No write at Windows boot or sign-in was found. Legate's curves never exceed 100, and the firmware's own table (up to 115) is never restored because saving it clears the saved curve.
 

@@ -1,5 +1,5 @@
 import { version } from "../package.json";
-import { definePlugin } from "@decky/api";
+import { addEventListener, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { ButtonItem, Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect } from "react";
 import { FaGamepad } from "react-icons/fa";
@@ -7,7 +7,7 @@ import { Controller } from "./Controller";
 import { Cooling } from "./Cooling";
 import { Device } from "./Device";
 import { Virtual } from "./Virtual";
-import { getState, refreshSettings, run, useStore } from "./store";
+import { getState, refreshSettings, rpc, run, useStore } from "./store";
 
 function Panel() {
   const { rows, busy, note } = useStore();
@@ -32,4 +32,15 @@ function Panel() {
   </>;
 }
 
-export default definePlugin(() => ({ name: "Legate", icon: <FaGamepad />, content: <Panel /> }));
+const toast = (body: string) => toaster.toast({ title: "Legate", body });
+
+// Registered when Decky loads the plugin, so background events (fan curve restored at boot)
+// show as Steam notifications even while the panel is closed.
+export default definePlugin(() => {
+  const listener = addEventListener<[body: string]>("toast", toast);
+  rpc.frontendReady().then(queued => queued.forEach(toast)).catch(() => undefined);
+  return {
+    name: "Legate", icon: <FaGamepad />, content: <Panel />,
+    onDismount: () => removeEventListener("toast", listener),
+  };
+});

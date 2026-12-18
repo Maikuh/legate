@@ -29,11 +29,11 @@ USB paths, hidraw and event numbers change between boots; the code discovers the
 | Left gyro, right gyro | — | Whether Steam's gyro stops when off; right gyro uses Legate's own command and has not been run |
 | Sleep after | — | The unit of the driver value and whether 0 means never |
 | Power-button light, light while asleep | Both toggle as labelled | — |
-| Charge limit | — | Charging stops at the limit |
+| Charge limit | Through the kernel's `charge_types` (`Long_Life`): charging stops at 80 % and Steam's battery icon switches from a percentage to a check mark | The ACPI fallback, used when the kernel has no `charge_types` |
 | Power profile display | Firmware mode follows Steam's profile changes; with the `lenovo-wmi-gamezone` handler the kernel note only appears on a real disagreement | — |
 | Fan readout | CPU temperature and fan RPM update; RPM rises with full speed | — |
 | Full fan speed | Fan ramps to maximum and back | — |
-| Fan curve | Firmware table reads `5 5 5 10 30 55 70 85 100 115` (×75 rpm); Legion Space default written (fan audibly faster, readback matched) and Firmware default restored; fan reached the selected speed at the 55 and 63 °C points at idle; a saved curve survives switching profiles; the firmware reloads its default curve at reboot | Other points under load; *Restore my curve at startup*; behaviour after sleep |
+| Fan curve | Firmware table reads `5 5 5 10 30 55 70 85 100 115` (×75 rpm); Legion Space default written (fan audibly faster, readback matched) and Firmware default restored; fan reached the selected speed at the 55 and 63 °C points at idle; a saved curve survives switching profiles; the firmware reloads its default curve at reboot; with *Restore my curve at startup* on in 0.1.0, the curve was still the firmware default after a reboot (inferred cause: a Legion Space curve still active from an earlier build was recorded as the firmware default, which left nothing to restore; a firmware reset after the boot-time restore would also explain it; both are handled after 0.1.0); with that fix the saved curve was restored after a reboot, confirmed by the panel note and by the Steam notification with the panel closed | Other points under load; re-apply after a later reset; behaviour after sleep |
 | Virtual gamepad | — | Everything beyond offline tests |
 | Legacy `6182` controller | — | No such hardware tested |
 
@@ -78,7 +78,7 @@ A watcher saw instance `.003B` report Linux at 0 s and Windows at 9 s, disappear
 
 Open questions, roughly in order of value:
 
-- Run the newer, untested features once: charge limit, left and right gyro in Steam, Sleep after, *Restore my curve at startup*, and whether the curve survives sleep.
+- Run the newer, untested features once: left and right gyro in Steam, Sleep after, and whether the curve survives sleep.
 - An integration test that drives the compiled UI and the real Python RPCs together against a simulated controller that loses Windows mode on rebind, replaying the five-pair sequence through Decky logic (one SET per change, stale tokens, remounts, panel closing mid-call).
 - Show stored versus active state for rear mappings: last observed OS mode, when it was read, and whether physical output was verified.
 - Durable, device-bound recovery records for interrupted mapping writes, instead of the plugin's plaintext row snapshots in `/var/tmp`.
