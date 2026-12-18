@@ -1,0 +1,41 @@
+name: Hardware report
+description: Tell us how Legate behaves on your Legion Go, including features that work.
+labels: [hardware-report]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Legate is tested on one unit (see the [hardware record](https://github.com/Maikuh/legate/blob/main/docs/hardware-record.md)). Results from other BIOS versions, controller firmware, distros and kernels help decide what is safe to mark as verified. Reports that something works are welcome too.
+  - type: input
+    id: version
+    attributes:
+      label: Legate version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distro and kernel
+      placeholder: Bazzite, 6.17.x
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `python3 legate-check.py --details`
+      description: Includes model, BIOS and the interfaces found. Download the script from the latest release; it only reads.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: What you tried and what happened
+      description: 'One line per feature. Say what you observed, for example "Right gyro off: Steam gyro test stops responding".'
+      placeholder: |
+        - Lighting presets: work
+        - Sleep after 10 min: controllers turned off after about 10 min
+        - Restore my curve at startup: curve was back after reboot
+    validations:
+      required: true

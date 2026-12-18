@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a setting or improvement.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you want to do
+      description: The problem or use case, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: How it would look or work in the panel.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Where the setting exists today
+      description: For example, a Legion Space option, a kernel driver attribute or another tool. Links and observations help; do not paste decompiled Lenovo code.

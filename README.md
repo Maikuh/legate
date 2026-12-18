@@ -158,6 +158,10 @@ Pushing a `vX.Y.Z` tag starts the **Release** workflow, which checks that the ta
 - Hardware claims in docs say whether they were observed on the test unit or inferred from code.
 - Never commit Lenovo binaries, decompiled code or controller backups.
 
+## Contributing
+
+Bug reports, hardware reports from other setups and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md), and report security problems as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
 Legate is free software under the [GNU General Public License v3.0 or later](LICENSE). Bundled dependencies keep their own licenses (`@decky/api` LGPL-2.1, `react-icons` MIT, `tslib` 0BSD).

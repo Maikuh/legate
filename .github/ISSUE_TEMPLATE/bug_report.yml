@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in Legate does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If a whole section is missing from the panel, run the [requirements check](https://github.com/Maikuh/legate#check-your-system) first: Legate hides sections whose interface is missing.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Include the exact error text shown under the setting, if any.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Legate from the Quick Access menu
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Legate version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distro, kernel and Decky Loader version
+      placeholder: CachyOS Handheld, 7.3.8-1-cachyos-deckify, Decky 3.1.x
+    validations:
+      required: true
+  - type: textarea
+    id: check
+    attributes:
+      label: Output of `python3 legate-check.py --details`
+      description: Download the script from the latest release. It only reads.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Decky plugin log
+      description: The Legate part of Decky's plugin log around the failure, if there is a traceback.
+      render: text
+  - type: checkboxes
+    id: conflicts
+    attributes:
+      label: Other tools
+      options:
+        - label: I am not running another tool that writes the same settings (Handheld Daemon power or fan options, other lighting or mapping plugins), or I said which one above.
+          required: true
