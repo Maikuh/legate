@@ -108,20 +108,20 @@ If a section you expect is missing, run the [requirements check](#check-your-sys
 | `tests/` | Python tests against simulated hardware and the compiled-bundle UI flow test |
 | `preview/` | Optional browser preview with a simulated backend |
 | `docs/` | Developer documentation |
-| `tools/` | Standalone handheld diagnostics |
-| `scripts/` | `bump.py` (release versioning) and `package.py` (install archive and release notes) |
+| `tools/` | `legate-check.py`, the read-only requirements check attached to each release |
+| `scripts/` | `changelog.mjs` (changelog step of a release) and `package.py` (install archive and release notes) |
 | `.github/workflows/` | CI, tag-triggered release and manual version bump |
 
 ### Build and test
 
-Needs Node 24 and Python 3.12 or newer. All tests run offline against simulated hardware.
+Needs Node 24, pnpm (version pinned in `package.json`; `corepack enable` or a matching install) and Python 3.12 or newer. pnpm matches the toolchain Decky's plugin store builds with. All tests run offline against simulated hardware.
 
 ```bash
-npm ci --ignore-scripts
+pnpm install --frozen-lockfile --ignore-scripts
 ```
 
 ```bash
-npx tsc --noEmit && npm run build && node tests/test-ui.mjs && python3 -m unittest
+pnpm exec tsc --noEmit && pnpm run build && node tests/test-ui.mjs && python3 -m unittest
 ```
 
 ```bash
@@ -141,7 +141,7 @@ Every change that users would notice gets a line under `## [Unreleased]` in [CHA
 **Locally:**
 
 ```bash
-python3 scripts/bump.py patch --tag
+pnpm run release patch
 ```
 
 ```bash
@@ -150,7 +150,7 @@ git push --follow-tags
 
 Pushing a `vX.Y.Z` tag starts the **Release** workflow, which checks that the tag matches `package.json`, runs the full test suite and publishes the release with notes taken from the changelog.
 
-`bump.py` updates `package.json`, `package-lock.json` and the changelog. Without `--tag` it only edits the files.
+`pnpm run release` is `pnpm version` with a conventional commit message. It refuses to run with nothing under `## [Unreleased]` (`preversion`), bumps `package.json`, moves the Unreleased notes under the new version (`version`), then commits `chore(release): vX.Y.Z` and creates the tag. Use `minor` or `major` instead of `patch` as needed.
 
 ### Conventions
 

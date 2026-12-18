@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the Decky install archive and, optionally, release notes for the current version.
 
-Run after `npm run build`. Writes build/Legate-VERSION.zip and its .sha256.
+Run after `pnpm run build`. Writes build/Legate-VERSION.zip and its .sha256.
 """
 import argparse
 import hashlib
@@ -34,7 +34,7 @@ def check(current, tag):
         fail("plugin.json name is not Legate")
     bundle = PLUGIN / "dist/index.js"
     if not bundle.exists() or f'version = "{current}"' not in bundle.read_text():
-        fail("dist/index.js is missing or stale; run npm run build")
+        fail("dist/index.js is missing or stale; run pnpm run build")
 
 
 def archive(current):
