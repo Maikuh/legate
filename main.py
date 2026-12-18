@@ -468,11 +468,19 @@ async def restore_loop():
 RING_LED = "class/leds/go:rgb:joystick_rings"
 # Steam's fade ends about a second before suspend; a drop to 0 this close to sleep counts as the fade.
 RING_FADE = 15.0
-# The controller re-enumerates on wake; hid-lenovo-go warns that calls during probe lock the MCU.
-RING_SETTLE = 3.0
+# The LED appears during probe, and hid-lenovo-go warns that calls before probe returns lock the MCU.
+# The driver link appears once probe has returned; the delay leaves room for the driver's own setup queries.
+RING_READY = 0.5
+# Right after wake the old LED can linger before the controller drops off USB.
+RING_RESUME_GRACE = 1.0
+RING_CHECK = 1.0
 RING_WAIT = 60.0
 RING_ATTEMPTS = 3
 RING_POLL = 1
+RING_FAST_POLL = 0.2
+# Mirrors Steam's fade out: about 20 writes a second.
+RING_FADE_STEPS = 8
+RING_FADE_GAP = 0.05
 
 
 def asleep_seconds():
@@ -484,6 +492,13 @@ def ring_query():
     (SYS / RING_LED / "effect").read_text()
 
 
+def ring_fade(path, target):
+    for step in range(1, RING_FADE_STEPS + 1):
+        path.write_text(f"{max(1, round(target * (step / RING_FADE_STEPS) ** 2))}\n")
+        if step < RING_FADE_STEPS:
+            time.sleep(RING_FADE_GAP)
+
+
 class RingKeeper:
     """Puts back the ring brightness Steam faded to 0 for sleep and could not restore while the controller reconnected.
 
@@ -491,12 +506,15 @@ class RingKeeper:
     so after a wake the controller is asked for its real brightness before deciding and after each write.
     """
 
-    def __init__(self, query=ring_query):
-        self.query = query
-        self.value = self.lit = self.zero_at = self.asleep = None
+    def __init__(self, query=ring_query, fade=ring_fade):
+        self.query, self.fade = query, fade
+        self.value = self.lit = self.zero_at = self.asleep = self.ready_at = None
         self.target = None
-        self.appeared = self.resumed_until = self.check_at = 0.0
+        self.resumed_until = self.check_at = 0.0
         self.attempts = 0
+
+    def waking(self, now):
+        return now < self.resumed_until
 
     def remember(self, value):
         if value:
@@ -511,21 +529,24 @@ class RingKeeper:
         try:
             value = int(path.read_text())
         except (OSError, ValueError):
-            self.value = None
+            self.value = self.ready_at = None
             return None
         previous, self.value = self.value, value
-        if previous is None:
-            self.appeared = now
-        elif previous and not value:
+        if previous and not value:
             self.zero_at = now
-        if now >= self.resumed_until:
+        if self.ready_at is None and (SYS / RING_LED / "device/driver").exists():
+            self.ready_at = now
+        if not self.waking(now):
             # Steam's fade changes the value several times a second; a value seen on two polls in a row is a setting.
             if value == previous:
                 self.remember(value)
             return None
-        if not enabled or now - self.appeared < RING_SETTLE or now < self.check_at:
+        if not enabled or self.ready_at is None or now - self.ready_at < RING_READY or now < self.check_at:
             return None
-        self.query()
+        try:
+            self.query()
+        except OSError:
+            return None
         if int(path.read_text()):
             self.resumed_until = 0.0
             return None
@@ -533,9 +554,9 @@ class RingKeeper:
             self.resumed_until = 0.0
             LOG.warning("Ring brightness still 0 after %s attempts", self.attempts)
             return None
-        path.write_text(f"{self.target}\n")
+        self.fade(path, self.target)
         self.attempts += 1
-        self.check_at = now + RING_SETTLE
+        self.check_at = now + RING_CHECK
         return self.target
 
     def resume(self, now):
@@ -544,7 +565,8 @@ class RingKeeper:
         LOG.info("Wake: ring brightness %s, last lit %s, dimmed for sleep %s", self.value, self.lit, dimmed)
         if dimmed and self.lit:
             self.target, self.attempts = self.lit, 0
-            self.resumed_until, self.appeared, self.check_at = now + RING_WAIT, now, 0.0
+            self.resumed_until, self.check_at = now + RING_WAIT, 0.0
+            self.ready_at = now + RING_RESUME_GRACE
         self.zero_at = None
 
 
@@ -564,7 +586,7 @@ async def ring_loop():
             await asyncio.to_thread(ring_step)
         except (OSError, ValueError) as exc:
             LOG.warning("Ring brightness check failed: %s", exc)
-        await asyncio.sleep(RING_POLL)
+        await asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL)
 
 
 def extra():

@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- *Restore brightness after sleep* fades the rings in about half a second after the controller's driver is ready, instead of switching them on several seconds later.
+
 ### Fixed
 
 - *Restore brightness after sleep* did nothing when the brightness had been changed shortly before sleep. It now remembers the brightness from before Steam's fade, asks the controller for its real brightness after wake (the driver's value can show a write that never reached it), and retries up to three times.
