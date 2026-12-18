@@ -4,6 +4,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
 ### Added
 
 - A Steam notification when *Restore my curve at startup* restores or re-applies the curve, or fails, even with the Legate panel closed.
