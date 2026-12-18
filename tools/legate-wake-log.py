@@ -46,7 +46,12 @@ LED_CACHED = ("brightness", "multi_intensity")
 # Each of these makes the driver send a GET to the controller.
 LED_QUERIED = ("enabled", "effect", "mode", "profile", "speed")
 LIGHTING_DELAY = 10.0
-KMSG_WORDS = ("17ef", "lenovo", "pm: ", "disconnect", "new full-speed", "new high-speed",
+# Controller replies to lighting commands, from anyone: hid-lenovo-go, InputPlumber or Steam writing hidraw.
+CONFIG_REPLY = b"\x04\x00"
+REPLY_NAMES = {0x04: "SET_FEATURE", 0x0f: "GET_RGB", 0x10: "SET_RGB"}
+RGB_INDEX = {0x01: "all", 0x02: "mode", 0x03: "profile select", 0x04: "profile 1", 0x05: "profile 2", 0x06: "profile 3"}
+REPLY_BUDGET = 60
+KMSG_WORDS = ("17ef", "lenovo", "joystick_rings", "pm: ", "disconnect", "new full-speed", "new high-speed",
               "reset full-speed", "reset high-speed", "hidraw", "inputplumber")
 
 
@@ -190,7 +195,7 @@ class Watcher:
         self.hid_fd = self.hid_name = None
         self.event_fds = {}
         self.last_report = self.link = self.link_now = None
-        self.link_changes = 0
+        self.link_changes = self.replies = 0
         self.flowing = False
         self.active = {}
         self.counts = {}
@@ -260,6 +265,8 @@ class Watcher:
             return
         header = data[:2]
         self.count("hid " + header.hex(" "))
+        if header == CONFIG_REPLY and len(data) >= 11 and data[2] in REPLY_NAMES:
+            self.log_reply(data)
         if header != GAMEPAD or len(data) < 9:
             return
         self.last_report = time.monotonic()
@@ -267,6 +274,17 @@ class Watcher:
             self.flowing = True
             self.log("04 3c reports started")
         self.link_now = tuple(data[i] for i in STATE_BYTES)
+
+    def log_reply(self, data):
+        self.replies += 1
+        if self.replies > REPLY_BUDGET + 1:
+            return
+        if self.replies > REPLY_BUDGET:
+            self.log("lighting replies muted until next heartbeat")
+            return
+        name = REPLY_NAMES[data[2]]
+        index = RGB_INDEX.get(data[3], f"{data[3]:02x}") if name != "SET_FEATURE" else f"feature {data[3]:02x}"
+        self.log(f"reply {name} {index} dev {data[4]:02x} data {data[5:11].hex(' ')}")
 
     def log_link(self):
         if self.link_now is None or self.link_now == self.link:
@@ -311,6 +329,11 @@ class Watcher:
         if self.lighting_at is not None and now >= self.lighting_at:
             self.lighting_at = None
             self.log("lighting " + led_queried(self.sys))
+            # GET replies refresh the driver's cached brightness and colour; attribute that here, not to a writer.
+            cached = led_cached(self.sys)
+            if cached != self.state["led"]:
+                self.log(f"led refreshed by lighting read: {self.state['led']} -> {cached}")
+                self.state["led"] = cached
         if self.flowing and self.last_report and now - self.last_report > REPORT_SILENCE:
             self.flowing = False
             self.log(f"04 3c reports stopped ({REPORT_SILENCE:.0f} s silent)")
@@ -356,7 +379,7 @@ class Watcher:
                 self.tick(now)
             if now >= next_beat:
                 next_beat = now + HEARTBEAT
-                self.link_changes = 0
+                self.link_changes = self.replies = 0
                 self.log(f"alive reports={'flowing' if self.flowing else 'silent'} active={sorted(self.active) or '-'}")
 
 

@@ -118,6 +118,35 @@ class WakeLog(unittest.TestCase):
         self.assertEqual(self.lines[:3], ["04 3c reports started", "04 3c bytes 4/7/8 01 02 02", "04 3c bytes 4/7/8 01 04 04 (was 01 02 02)"])
         self.assertIn("04 3c reports stopped (3 s silent)", self.lines)
 
+    def reply(self, watcher, cmd, index, payload):
+        read, write = os.pipe()
+        self.addCleanup(os.close, read)
+        os.write(write, (bytes([4, 0, cmd, index, 3]) + bytes(payload)).ljust(64, b"\0"))
+        os.close(write)
+        watcher.hid_fd, watcher.hid_name = read, "hidraw3"
+        watcher.on_hid()
+
+    def test_lighting_replies_are_logged_and_budgeted(self):
+        watcher = self.watcher()
+        self.reply(watcher, 0x10, 0x04, [1, 36, 0, 255, 0, 50])
+        self.reply(watcher, 0x04, 0x07, [1])
+        self.reply(watcher, 0x02, 0x01, [9])
+        self.assertEqual(self.lines, ["reply SET_RGB profile 1 dev 03 data 01 24 00 ff 00 32",
+                                      "reply SET_FEATURE feature 07 dev 03 data 01 00 00 00 00 00"])
+        for _ in range(wake.REPLY_BUDGET + 3):
+            self.reply(watcher, 0x0f, 0x03, [1])
+        self.assertEqual(len(self.lines), wake.REPLY_BUDGET + 1)
+        self.assertIn("muted", self.lines[-1])
+
+    def test_lighting_read_refresh_is_not_reported_as_a_write(self):
+        self.controller()
+        watcher = wake.Watcher(self.lines.append, self.sys, self.proc, self.root / "dev", lighting=True)
+        watcher.focus("resume")
+        self.file("sys/class/leds/go:rgb:joystick_rings/brightness", "0\n")
+        watcher.tick(watcher.lighting_at)
+        self.assertIn("led refreshed by lighting read: brightness=80 multi_intensity=36 0 255 -> brightness=0 multi_intensity=36 0 255", self.lines)
+        self.assertFalse(any(line.startswith("led brightness") for line in self.lines))
+
     def test_noisy_link_bytes_are_muted(self):
         watcher = self.watcher()
         for value in range(wake.LINK_BUDGET + 5):
