@@ -3,12 +3,6 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
-  workflow_call:
-    inputs:
-      tag:
-        description: Tag to release, e.g. v0.2.0
-        type: string
-        required: true
 
 permissions:
   contents: write
@@ -17,13 +11,13 @@ jobs:
   test:
     uses: ./.github/workflows/ci.yml
     with:
-      ref: ${{ inputs.tag || github.ref }}
+      ref: ${{ github.ref }}
 
   publish:
     needs: test
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:

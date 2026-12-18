@@ -110,7 +110,7 @@ If a section you expect is missing, run the [requirements check](#check-your-sys
 | `docs/` | Developer documentation |
 | `tools/` | `legate-check.py`, the read-only requirements check attached to each release |
 | `scripts/` | `changelog.mjs` (changelog step of a release) and `package.py` (install archive and release notes) |
-| `.github/workflows/` | CI, tag-triggered release and manual version bump |
+| `.github/workflows/` | CI and tag-triggered release |
 
 ### Build and test
 
@@ -134,23 +134,15 @@ python3 scripts/package.py
 
 ### Release
 
-Every change that users would notice gets a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). Releases are cut from `main`; there are two equivalent ways.
-
-**From GitHub:** run the **Bump version** workflow and pick patch, minor or major. It bumps the version, moves the Unreleased notes under the new version, commits `chore(release): vX.Y.Z`, tags it, runs CI and publishes the GitHub release with the archive and checksum.
-
-**Locally:**
+Every change that users would notice gets a line under `## [Unreleased]` in [CHANGELOG.md](CHANGELOG.md). Releases are cut locally from an up-to-date `main` by the maintainer, whose push is allowed past the branch's pull-request rule:
 
 ```bash
 pnpm run release patch
 ```
 
-```bash
-git push --follow-tags
-```
+`pnpm run release` is `pnpm version` with a conventional commit message. It refuses to run with nothing under `## [Unreleased]` (`preversion`), bumps `package.json`, moves the Unreleased notes under the new version (`version`), commits `chore(release): vX.Y.Z`, creates the tag and pushes both (`postversion`). Use `minor` or `major` instead of `patch` as needed.
 
 Pushing a `vX.Y.Z` tag starts the **Release** workflow, which checks that the tag matches `package.json`, runs the full test suite and publishes the release with notes taken from the changelog.
-
-`pnpm run release` is `pnpm version` with a conventional commit message. It refuses to run with nothing under `## [Unreleased]` (`preversion`), bumps `package.json`, moves the Unreleased notes under the new version (`version`), then commits `chore(release): vX.Y.Z` and creates the tag. Use `minor` or `major` instead of `patch` as needed.
 
 ### Conventions
 
