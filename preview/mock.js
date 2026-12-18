@@ -72,6 +72,7 @@ const api = {
     return rec(name, name in rear ? [rear[name]] : values);
   },
   async telemetry() { await wait(80); return { cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) }; },
+  async frontend_ready() { return []; },
   async thermal(target) { await wait(300); if (target) profile = target; return profile; },
   async cooling(points) {
     await wait(400);
@@ -83,5 +84,9 @@ const api = {
   },
 };
 window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = {
-  connect: () => ({ _version: 3, callable: name => (...args) => api[name](...args) }),
+  connect: () => ({
+    _version: 3, callable: name => (...args) => api[name](...args),
+    addEventListener: (_, fn) => fn, removeEventListener: () => {},
+    toaster: { toast: ({ title, body }) => console.info(title, body) },
+  }),
 };
