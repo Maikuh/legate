@@ -7,8 +7,12 @@ Meant to run for days until the rare "controllers stay off" case happens:
     sudo python3 legate-wake-log.py --mark "pads dead"  add a note to the running log
 
 Logs only changes: USB presence, driver binding, the vendor hidraw node, whether 04 3c reports flow
-(and their link-state bytes), gamepad evdev activity, InputPlumber, and matching kernel messages.
-Every resume or topology change starts 90 s of per-second detail. Never logs key codes or keyboard input.
+(and their link-state bytes), the stick rings' cached brightness and colour, gamepad evdev activity,
+InputPlumber, and matching kernel messages. Every resume or device change starts 90 s of per-second
+detail. Never logs key codes or keyboard input.
+
+--lighting also reads the rings' enabled, effect, mode, profile and speed 10 s after start and after each
+resume. The driver answers those by querying the controller (read-only GETs), so it is off by default.
 """
 import argparse
 import errno
@@ -36,6 +40,12 @@ HEARTBEAT = 600.0
 LINK_BUDGET = 30
 # Lenovo reads byte 4 and the left/right link states from bytes 7 and 8 of this report.
 STATE_BYTES = (4, 7, 8)
+LEDS = "class/leds/go:rgb:joystick_rings"
+# brightness and multi_intensity are the driver's cached values; reading them sends nothing.
+LED_CACHED = ("brightness", "multi_intensity")
+# Each of these makes the driver send a GET to the controller.
+LED_QUERIED = ("enabled", "effect", "mode", "profile", "speed")
+LIGHTING_DELAY = 10.0
 KMSG_WORDS = ("17ef", "lenovo", "pm: ", "disconnect", "new full-speed", "new high-speed",
               "reset full-speed", "reset high-speed", "hidraw", "inputplumber")
 
@@ -114,12 +124,31 @@ def inputplumber(proc_root):
     return False
 
 
+def led_cached(sys_root):
+    led = sys_root / LEDS
+    if not led.exists():
+        return None
+    return " ".join(f"{name}={read(led / name)}" for name in LED_CACHED)
+
+
+def led_queried(sys_root):
+    led = sys_root / LEDS
+    values = []
+    for name in LED_QUERIED:
+        try:
+            values.append(f"{name}={(led / name).read_text().strip()}")
+        except OSError as exc:
+            values.append(f"{name}=error({exc.strerror or exc})")
+    return " ".join(values)
+
+
 def snapshot(sys_root, proc_root):
     return {
         "usb": usb_devices(sys_root),
         "driver": bound_controllers(sys_root),
         "hidraw": vendor_hidraw(sys_root),
         "gamepads": gamepads(sys_root),
+        "led": led_cached(sys_root),
         "inputplumber": inputplumber(proc_root),
     }
 
@@ -153,8 +182,10 @@ def kmsg_line(record):
 
 
 class Watcher:
-    def __init__(self, log, sys_root=Path("/sys"), proc_root=Path("/proc"), dev_root=Path("/dev")):
+    def __init__(self, log, sys_root=Path("/sys"), proc_root=Path("/proc"), dev_root=Path("/dev"), lighting=False):
         self.log, self.sys, self.proc, self.dev = log, sys_root, proc_root, dev_root
+        self.lighting = lighting
+        self.lighting_at = None
         self.state = snapshot(sys_root, proc_root)
         self.hid_fd = self.hid_name = None
         self.event_fds = {}
@@ -176,6 +207,8 @@ class Watcher:
 
     def focus(self, reason):
         self.focus_until = time.monotonic() + FOCUS
+        if self.lighting and reason in ("start", "resume"):
+            self.lighting_at = time.monotonic() + LIGHTING_DELAY
         self.counts = {}
         self.log(f"detail {int(FOCUS)} s ({reason})")
 
@@ -275,6 +308,9 @@ class Watcher:
 
     def tick(self, now):
         self.log_link()
+        if self.lighting_at is not None and now >= self.lighting_at:
+            self.lighting_at = None
+            self.log("lighting " + led_queried(self.sys))
         if self.flowing and self.last_report and now - self.last_report > REPORT_SILENCE:
             self.flowing = False
             self.log(f"04 3c reports stopped ({REPORT_SILENCE:.0f} s silent)")
@@ -289,7 +325,7 @@ class Watcher:
             for line in diff:
                 self.log(line)
             self.reopen()
-            self.focus("topology change")
+            self.focus("device change")
         if now < self.focus_until:
             self.log("1s " + (" ".join(f"{k}={v}" for k, v in sorted(self.counts.items())) or "nothing"))
         self.counts = {}
@@ -327,6 +363,8 @@ class Watcher:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--log", type=Path, default=LOG, help=f"log file (default {LOG}, rotated at 2 MB)")
+    parser.add_argument("--lighting", action="store_true",
+                        help="after start and each resume, read ring settings (queries the controller)")
     parser.add_argument("--mark", metavar="TEXT", help="append a note to the log and exit")
     args = parser.parse_args()
     log = Log(args.log, echo=sys.stdout.isatty() and not args.mark)
@@ -334,7 +372,7 @@ def main():
         log("MARK " + args.mark)
         return
     try:
-        Watcher(log).run()
+        Watcher(log, lighting=args.lighting).run()
     except KeyboardInterrupt:
         log("stop")
 

@@ -3,7 +3,7 @@ Description=Legate passive controller log across boot, sleep and wake
 After=local-fs.target
 
 [Service]
-ExecStart=/usr/bin/python3 /usr/local/bin/legate-wake-log.py
+ExecStart=/usr/bin/python3 /usr/local/bin/legate-wake-log.py --lighting
 Restart=on-failure
 Nice=10
 

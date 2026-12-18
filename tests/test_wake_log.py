@@ -37,6 +37,8 @@ class WakeLog(unittest.TestCase):
         self.file("sys/class/input/event2/device/name", "Keyboard\n")
         self.file("sys/class/input/event2/device/capabilities/key", "ffff fffffffffffffffe\n")
         self.file("proc/812/comm", "inputplumber\n")
+        self.file("sys/class/leds/go:rgb:joystick_rings/brightness", "80\n")
+        self.file("sys/class/leds/go:rgb:joystick_rings/multi_intensity", "36 0 255\n")
 
     def watcher(self):
         return wake.Watcher(self.lines.append, self.sys, self.proc, self.root / "dev")
@@ -49,6 +51,33 @@ class WakeLog(unittest.TestCase):
         self.assertEqual(state["hidraw"], "hidraw3")
         self.assertEqual(state["gamepads"], {"event7": "Generic X-Box pad"})
         self.assertTrue(state["inputplumber"])
+        self.assertEqual(state["led"], "brightness=80 multi_intensity=36 0 255")
+
+    def test_led_change_is_logged(self):
+        self.controller()
+        watcher = self.watcher()
+        self.file("sys/class/leds/go:rgb:joystick_rings/brightness", "0\n")
+        watcher.tick(0.0)
+        self.assertIn("led brightness=80 multi_intensity=36 0 255 -> brightness=0 multi_intensity=36 0 255", self.lines)
+
+    def test_lighting_reads_only_when_enabled_and_due(self):
+        self.controller()
+        led = "sys/class/leds/go:rgb:joystick_rings/"
+        for name, value in (("enabled", "true"), ("effect", "solid"), ("mode", "custom"), ("profile", "1")):
+            self.file(led + name, value + "\n")
+        quiet = self.watcher()
+        quiet.focus("resume")
+        self.assertIsNone(quiet.lighting_at)
+        watcher = wake.Watcher(self.lines.append, self.sys, self.proc, self.root / "dev", lighting=True)
+        watcher.focus("device change")
+        self.assertIsNone(watcher.lighting_at)
+        watcher.focus("resume")
+        due = watcher.lighting_at
+        watcher.tick(due - 1)
+        self.assertFalse(any(line.startswith("lighting") for line in self.lines))
+        watcher.tick(due)
+        self.assertIn("lighting enabled=true effect=solid mode=custom profile=1 speed=error(No such file or directory)", self.lines)
+        self.assertIsNone(watcher.lighting_at)
 
     def test_has_key_reads_most_significant_word_first(self):
         self.assertTrue(wake.has_key("7fff000000000000 0 0 0 0", wake.BTN_SOUTH))
@@ -115,7 +144,7 @@ class WakeLog(unittest.TestCase):
         (self.sys / "bus/usb/devices/1-3/idVendor").unlink()
         watcher.tick(0.0)
         self.assertIn("usb -1-3 17ef:61eb", self.lines)
-        self.assertTrue(any(line.startswith("detail 90 s (topology change)") for line in self.lines))
+        self.assertTrue(any(line.startswith("detail 90 s (device change)") for line in self.lines))
 
 
 if __name__ == "__main__":
