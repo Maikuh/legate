@@ -1,0 +1,13 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+preview/bundle.js
+*.zip
+*.tgz
+
+# Machine and tool state
+__pycache__/
+*.pyc
+.DS_Store
+.claude/

@@ -1,0 +1,39 @@
+name: Bump version
+
+# Bumps the version, closes the changelog's Unreleased section, commits, tags and releases.
+# Tags pushed with GITHUB_TOKEN do not start other workflows, so the release is called here.
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Version bump
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Bump, commit and tag
+        id: tag
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python3 scripts/bump.py "${{ inputs.level }}" --tag
+          echo "tag=$(git describe --tags --exact-match)" >> "$GITHUB_OUTPUT"
+          git push origin HEAD:main --follow-tags
+
+  release:
+    needs: bump
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}

@@ -1,0 +1,760 @@
+import asyncio
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent / "py_modules"))
+import legion_input as pad
+import legion_fan as fan
+import legion_native as native
+import legion_power as power
+import legion_usb
+sys.path.pop(0)
+import functools
+import json
+import logging
+import stat
+import time
+
+try:
+    import decky
+    LOG = decky.logger
+except ImportError:
+    LOG = logging.getLogger("Legate")
+
+
+def logged(method):
+    """Decky keeps no record of plugin exceptions, so write each failure with its traceback."""
+    @functools.wraps(method)
+    async def wrapper(self, *args):
+        try:
+            return await method(self, *args)
+        except Exception:
+            LOG.exception("%s%r failed", method.__name__, args)
+            raise
+    return wrapper
+
+SYS = Path("/sys")
+LEVELS = "off low medium high"
+BOOL = "false true"
+FIELDS = {
+    "rumble_intensity": ("Rumble", LEVELS),
+    "touchpad/enabled": ("Touchpad", BOOL),
+    "touchpad/vibration_enabled": ("Touch feedback", BOOL),
+    "touchpad/vibration_intensity": ("Touch strength", LEVELS),
+    "gamepad/poll_rate": ("Polling rate (Hz)", "125 250 500 1000"),
+    "gamepad/dpad_mode": ("D-pad", "4-way 8-way"),
+}
+for side in ("left", "right"):
+    FIELDS[side + "_handle/rumble_mode"] = (
+        side.title() + " rumble", "standard racing fps spg rpg")
+    FIELDS[side + "_handle/rumble_notification"] = (
+        side.title() + " alerts", BOOL)
+# hid-lenovo-go (7.3 and master) maps right_handle/imu_enabled to IMU bypass (0x03), not enable (0x05).
+FIELDS["left_handle/imu_enabled"] = ("Left gyro", BOOL)
+# Legion Space offers these minutes. The driver takes 0-255 and has no separate
+# off switch, so 0 is shown only when the controller already reports it.
+SLEEP_MINUTES = ["5", "10", "15", "30", "45", "60"]
+
+LIGHT = {
+    "enabled": ("Rings", BOOL),
+    "mode": ("Lighting mode", "custom"),
+    "profile": ("Profile", "1 2 3"),
+    "effect": ("Effect", "monocolor breathe chroma rainbow"),
+    "speed": ("Speed", "0 20 40 60 80 100"),
+    "brightness": ("Brightness", "0 10 20 30 40 50 60 70 80 90 100"),
+}
+COLORS = {"Ice": "0 180 255", "Blue": "0 60 255", "Cyan": "0 255 255", "Teal": "0 200 140",
+          "Mint": "0 255 132", "Green": "0 255 0", "Lime": "150 255 0", "Yellow": "255 220 0",
+          "Amber": "255 95 0", "Red": "255 0 0", "Pink": "255 60 150", "Magenta": "255 0 255",
+          "Violet": "155 50 255", "Purple": "90 0 255", "White": "255 255 255"}
+CUSTOM = "Custom"
+LOCK = asyncio.Lock()
+
+
+def maxima(base):
+    limits = base / "multi_max_intensity"
+    result = list(map(int, limits.read_text().split())) if limits.exists() else [
+        int((base / "max_brightness").read_text())] * 3
+    if len(result) != 3:
+        raise ValueError("Unexpected LED channel count")
+    return result
+
+
+def scale(rgb, base):
+    """Maps 0-255 RGB onto the LED's own channel range."""
+    return " ".join(str(round(int(c)*m/255)) for c,m in zip(rgb.split(),maxima(base)))
+
+
+def unscale(value, base):
+    return " ".join(str(round(int(c)*255/m)) if m else "0" for c,m in zip(value.split(),maxima(base)))
+
+
+def palette(base):
+    return {name: scale(rgb, base) for name,rgb in COLORS.items()}
+
+
+def parse_rgb(value):
+    parts = value.split()
+    if len(parts) != 3 or not all(p.isdigit() and int(p) <= 255 for p in parts):
+        raise ValueError("Expected three values from 0 to 255")
+    return " ".join(str(int(p)) for p in parts)
+
+
+def discover():
+    for driver in ("hid-lenovo-go", "hid-lenovo-go-s"):
+        for base in sorted((SYS / "bus/hid/drivers" / driver).glob("0003:17EF:*")):
+            yield base, FIELDS
+    for name in ("go", "go_s"):
+        led = SYS / "class/leds" / (name + ":rgb:joystick_rings")
+        if led.exists():
+            yield led, LIGHT
+
+
+def legacy():
+    # Only original XInput with the vendor application collection.
+    matches = []
+    for node in (SYS / "class/hidraw").glob("hidraw*"):
+        dev = (node / "device").resolve()
+        if not dev.name.startswith("0003:17EF:6182."):
+            continue
+        try:
+            if (dev / "report_descriptor").read_bytes().startswith(
+                    bytes.fromhex("06 a0 ff 09 01 a1 01")):
+                matches.append(node)
+        except OSError:
+            continue
+    return matches[0] if len(matches) == 1 else None
+
+
+def controls():
+    rows = {}
+    for base, fields in discover():
+        for key, (label, choices) in fields.items():
+            path = base / key
+            try:
+                current = path.read_text().strip()
+                options = choices.split()
+                index = path.with_name(path.name + "_index")
+                if index.exists():
+                    allowed = index.read_text().split()
+                    options = [v for v in options if v in allowed]
+                if key == "mode" and current == "custom":
+                    continue
+                if options and key not in rows:
+                    rows[key] = (path, label, current, options)
+            except OSError:
+                continue
+        if fields is FIELDS and "auto_sleep" not in rows:
+            try:
+                path = base / "left_handle/auto_sleep_time"
+                current = path.read_text().strip()
+                (base / "right_handle/auto_sleep_time").stat()
+                options = SLEEP_MINUTES + ([current] if current not in SLEEP_MINUTES else [])
+                rows["auto_sleep"] = (path, "Sleep after (minutes)", current, options)
+            except OSError:
+                pass
+        if fields is LIGHT:
+            try:
+                if (base / "multi_index").read_text().split() == ["red","green","blue"]:
+                    path = base / "multi_intensity"
+                    value = " ".join(path.read_text().split())
+                    rows["color"] = (path, "Color", next(
+                        (k for k,v in palette(base).items() if v == value), CUSTOM), [*COLORS, CUSTOM])
+                    rows["color_rgb"] = (path, "Custom color", unscale(value, base), [])
+            except OSError:
+                pass
+    return rows
+
+
+REAR = {"Y1":(3,28),"Y2":(3,29),"Y3":(4,30),"M2":(4,33),"M3":(4,34)}
+ACTIONS = dict(zip("Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(),
+                   [0,*range(3,17),*range(18,26),35,36]))
+POINTS = {"Linear":(24,24,8,8),"Precision":(24,20,8,4),"Quick":(24,28,8,12)}
+NATIVE = {k:list(ACTIONS) for k in REAR}
+for side in ("Left","Right"):
+    NATIVE[side+" stick curve"] = list(POINTS)
+    NATIVE[side+" stick dead zone"] = ["1","3","5","7","10","12","15","20"]
+
+
+def reports(key, value):
+    if key in NATIVE:
+        if value not in NATIVE[key]:
+            raise ValueError("Unsupported native setting")
+        if key in REAR:
+            return [bytes([5,7,108,2,*REAR[key],ACTIONS[value],1]).ljust(64,b"\xcd")]
+        side = 3 if key.startswith("Left") else 4
+        if key.endswith("curve"):
+            return [bytes([5,9,63,2,side,*POINTS[value],1])]
+        return [bytes([5,6,63,6,side,int(value)-1,1])]
+    if key == "layout":
+        return [bytes.fromhex("05 06 69 04 01") +
+                bytes([{"Standard":1, "Swapped":2}[value], 1])]
+    if key != "preset":
+        raise ValueError("Unsupported setting")
+    sides = (3, 4)
+    if value == "Off":
+        return [bytes([5,6,112,2,s,0,1]) for s in sides]
+    mode = ["Ice","Pulse","Chroma","Rainbow"].index(value) + 1
+    return ([bytes([5,12,114,1,s,mode,0,180,255,32,32,3,1]) for s in sides]
+            + [bytes([5,6,115,2,s,3,1]) for s in sides]
+            + [bytes([5,6,112,2,s,1,1]) for s in sides])
+
+
+def write(key, value):
+    if not isinstance(key,str) or not isinstance(value,str):
+        raise ValueError("Expected setting and value")
+    rows = controls()
+    if key in rows:
+        path, _, _, options = rows[key]
+        if key == "color_rgb":
+            data = scale(parse_rgb(value), path.parent)
+        elif value not in options:
+            raise ValueError("Unavailable value")
+        elif key == "color" and value == CUSTOM:
+            return ""
+        else:
+            data = palette(path.parent)[value] if key == "color" else value
+        # One setting in Legion Space; the driver stores it per controller.
+        targets = [path, path.parent.parent / "right_handle" / path.name] if key == "auto_sleep" else [path]
+        for target in targets:
+            with target.open("w") as handle:
+                handle.write(data + "\n")
+        time.sleep(.15)
+        return ""
+    packets = reports(key, value)
+    node = legacy()
+    if not node or (key == "preset" and "effect" in rows):
+        raise ValueError("Legacy interface unavailable")
+    fd = os.open("/dev/" + node.name, os.O_WRONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "wb", buffering=0) as device:
+        info = os.fstat(device.fileno())
+        if not stat.S_ISCHR(info.st_mode) or node != legacy() or (
+            node / "dev").read_text().strip() != f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}":
+            raise ValueError("Device changed")
+        for packet in packets:
+            if device.write(packet) != len(packet):
+                raise OSError("Incomplete report")
+            time.sleep(.03)
+    return "Sent " + value + ". This controller cannot report it back."
+
+
+def versions():
+    for base, fields in discover():
+        if fields is not FIELDS:
+            continue
+        parts = []
+        for name, key in (("MCU", "firmware_version"), ("Left", "left_handle/firmware_version"),
+                          ("Right", "right_handle/firmware_version")):
+            try:
+                value = (base / key).read_text().strip()
+            except OSError:
+                continue
+            if value.strip("0"):
+                parts.append(name + " " + value)
+        if parts:
+            return " · ".join(parts)
+    return ""
+
+
+def right_gyro():
+    """Read over hidraw only: a Direct USB fallback would rebind the controller on every refresh."""
+    if not native.device(SYS):
+        return None
+    try:
+        return native.configure(SYS,ACTIONS,"Right gyro",None,"")["values"][0]
+    except (OSError,ValueError):
+        return None
+
+
+def snapshot():
+    rows = controls()
+    result = []
+    for k,(_,l,v,o) in rows.items():
+        result.append(dict(id=k,label=l,value=v,options=o,light=k in LIGHT or k.startswith("color")))
+        if k=="left_handle/imu_enabled":
+            right = right_gyro()
+            if right:
+                result.append(dict(id="right_gyro",label="Right gyro",value=right,options=["false","true"],light=False))
+    info = versions()
+    if info:
+        result.append(dict(id="versions",label="Firmware",value=info,options=[],section="Info"))
+    if legacy():
+        result.extend(dict(id=k,label=k,value="",options=v,section="Hardware")
+                      for k,v in NATIVE.items())
+        result.append(dict(id="layout",label="Legion ↔ Menu/View",value="",
+                           options=["Standard","Swapped"],light=False))
+        if "effect" not in rows:
+            result.append(dict(id="preset",label="Overwrite lighting profile 3",
+                               value="", options=["Off","Ice","Pulse","Chroma","Rainbow"],light=True))
+    return result
+
+
+RELAY = pad.Relay()
+
+
+def controller_mode():
+    if not fan.supported(SYS):
+        raise ValueError("Requires Lenovo 83E1")
+    path=legion_usb.mode_node(SYS)
+    mode=path.read_text().strip()
+    if mode not in ("linux","windows"):
+        raise ValueError("Unknown controller OS mode")
+    if mode=="linux" and (
+        (path.parent/"mode").read_text().strip()!="xinput" or
+        (path.parent/"fps_switch_status").read_text().strip()!="gamepad" or
+        not {"windows","linux"}<=set((path.parent/"os_mode_index").read_text().split())
+    ):
+        raise ValueError("Requires XInput, gamepad and both OS modes")
+    return path,mode
+
+
+# fan_original: the firmware's own Custom fan table, saved at the first read so it can be restored.
+# fan_saved: the last curve written and verified; empty when that was the firmware's own table.
+PREFS = {"auto_load": False, "fan_restore": False, "fan_original": [], "fan_saved": []}
+
+
+def prefs_file():
+    return Path(os.environ.get("DECKY_PLUGIN_SETTINGS_DIR", Path.home() / ".config/legate")) / "prefs.json"
+
+
+def read_prefs():
+    try:
+        saved = json.loads(prefs_file().read_text())
+    except (OSError, ValueError):
+        saved = {}
+    return {k: saved[k] if type(saved.get(k)) is type(v) else v for k, v in PREFS.items()}
+
+
+def write_pref(key, value):
+    path = prefs_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps({**read_prefs(), key: value}))
+    temp.replace(path)
+
+
+KERNEL_PROFILES = {"low-power": "Quiet", "quiet": "Quiet", "balanced": "Balanced",
+                   "balanced-performance": "Performance", "performance": "Performance", "custom": "Custom"}
+GAMEZONE = "lenovo-wmi-gamezone"
+
+
+def fan_table(points, expected):
+    original = read_prefs()["fan_original"]
+    if points is not None:
+        fan.apply(points,expected,original)
+        write_pref("fan_saved", [] if list(points)==original else list(points))
+    current = list(fan.current())
+    if not original:
+        original = current
+        write_pref("fan_original", current)
+    return dict(points=current, original=original, presets={k:list(v) for k,v in fan.PRESETS.items()},
+                choices=[list(c) for c in fan.CHOICES], labels=list(fan.LABELS), rpm=fan.RPM_PER_LEVEL)
+
+
+def kernel_profile():
+    """Thermal profile owned by lenovo-wmi-gamezone, if that driver is in charge."""
+    # The legacy file reads "custom" whenever handlers (e.g. amd-pmf) disagree, so ask gamezone itself.
+    for handler in sorted((SYS / "class/platform-profile").glob("platform-profile-*")):
+        try:
+            if (handler / "name").read_text().strip() == GAMEZONE:
+                value = (handler / "profile").read_text().strip()
+                return KERNEL_PROFILES.get(value, value)
+        except OSError:
+            continue
+    try:
+        value = (SYS / "firmware/acpi/platform_profile").read_text().strip()
+    except OSError:
+        return None
+    return KERNEL_PROFILES.get(value, value)
+
+
+def input_manager(proc=Path("/proc")):
+    for entry in proc.glob("[0-9]*"):
+        try:
+            if (entry / "comm").read_text().strip() == "inputplumber":
+                return "InputPlumber"
+        except OSError:
+            continue
+    return None
+
+
+# The firmware reloads its default curve at boot. Legion Space replays its saved curve from a settings getter, not at boot.
+RESTORE = {"pending": True, "note": ""}
+RESTORE_POLL = 10
+
+
+def restore_step():
+    """One restore attempt. Returns True when nothing is left to do this boot."""
+    prefs = read_prefs()
+    saved = prefs["fan_saved"]
+    if not prefs["fan_restore"] or not saved:
+        RESTORE["note"] = ""
+        return True
+    if fan.thermal()!="Custom":
+        RESTORE["note"] = "Your saved curve will be restored when Custom is selected."
+        return False
+    # Legion Space's replay also skips the table while full speed is on.
+    if power.full_speed(SYS):
+        RESTORE["note"] = "Your saved curve will be restored when Full fan speed is off."
+        return False
+    try:
+        current = list(fan.current())
+        if current!=saved:
+            fan.apply(saved,current,prefs["fan_original"])
+            RESTORE["note"] = "Restored your saved fan curve."
+        else:
+            RESTORE["note"] = ""
+    except (OSError, ValueError) as exc:
+        RESTORE["note"] = f"Couldn't restore your saved curve: {exc}"
+    return True
+
+
+async def restore_loop():
+    while True:
+        if RESTORE["pending"] and fan.available(SYS):
+            async with LOCK:
+                try:
+                    RESTORE["pending"] = not await asyncio.to_thread(restore_step)
+                except (OSError, ValueError) as exc:
+                    LOG.warning("Fan restore check failed: %s", exc)
+        await asyncio.sleep(RESTORE_POLL)
+
+
+def extra():
+    rows = [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
+            for k, v in read_prefs().items() if type(v) is bool]
+    manager = input_manager()
+    if manager:
+        rows.append(dict(id="input_manager", label="Input manager", value=manager,
+                         section="Info", options=[]))
+    try:
+        _,mode=controller_mode()
+    except (OSError,ValueError):
+        pass
+    else:
+        rows.append(dict(id="controller_os",label="Controller OS mode",value=mode,
+                         section="Controller",options=["linux","windows"]))
+    if native.device(SYS):
+        rows.append(dict(id="firmware",label="Controller firmware",value="",section="Firmware",
+                         options=list(native.plugin_fields(ACTIONS)),actions=list(ACTIONS)))
+    for key, label, read in (("charge_limit", "Limit charging to 80%", power.charge_limit),
+                             ("power_light", "Power button light", power.power_light),
+                             ("sleep_light", "Light while asleep", lambda s: power.power_light(s, sleep=True))):
+        try:
+            value = read(SYS)
+        except (OSError, ValueError):
+            value = None
+        if value is not None:
+            rows.append(dict(id=key, label=label, value=str(value).lower(), section="Power",
+                             options=["false", "true"]))
+    if fan.supported(SYS):
+        try:
+            maximum = power.full_speed(SYS)
+        except (OSError, ValueError):
+            maximum = None
+        if maximum is not None:
+            rows.append(dict(id="full_speed",label="Full fan speed",value=str(maximum).lower(),
+                             section="Cooling",options=["false","true"]))
+        rows.append(dict(id="fan",label="Fan curve",value="Ready" if fan.available(SYS) else "Missing",
+                         section="Cooling",options=list(fan.MODES.values()),
+                         platform=kernel_profile()))
+    node = pad.source(SYS)
+    if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped":
+        rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,
+                         section="Input",options=["Start","Stop","Reset"]))
+        for k,opts in pad.options().items():
+            rows.append(dict(id="soft/"+k,label=k,value=RELAY.cfg[k],options=opts,
+                             section="Buttons" if k.startswith("Map ") else "Analog"))
+    return rows
+
+
+def update(key,value):
+    if key=="controller_os":
+        if value not in ("linux","windows") or RELAY.status!="Stopped":
+            raise ValueError("Stop the virtual gamepad and select Linux or Windows")
+        path,current=controller_mode()
+        if current!=value:
+            try:
+                legion_usb.rear_mode(SYS,legion_usb.rear_identity(SYS),value)
+            except OSError as exc:
+                raise OSError("Mode unverified. Press Refresh before retrying. "+str(exc)) from exc
+        return ""
+    if key.startswith("pref/"):
+        if type(PREFS.get(key[5:])) is not bool or value not in ("true","false"):
+            raise ValueError("Unknown preference")
+        write_pref(key[5:], value=="true")
+        if key=="pref/fan_restore":
+            RESTORE.update(pending=value=="true", note="")
+        return ""
+    if key in ("charge_limit","power_light","sleep_light","full_speed"):
+        if value not in ("true","false"):
+            raise ValueError("Expected on or off")
+        if key=="charge_limit":
+            power.set_charge_limit(SYS,value=="true")
+        elif key=="full_speed":
+            power.set_full_speed(SYS,value=="true")
+        else:
+            power.set_power_light(SYS,value=="true",sleep=key=="sleep_light")
+        return ""
+    if key=="relay":
+        if value=="Start":
+            node = pad.source(SYS)
+            if not node:
+                raise ValueError("No unique XInput controller")
+            RELAY.start(node)
+        elif value in ("Stop","Reset"):
+            RELAY.close()
+            if value=="Reset":
+                RELAY.cfg = {k:v[0] for k,v in pad.options().items()}
+        else:
+            raise ValueError("Invalid relay command")
+        return RELAY.status
+    if key.startswith("soft/"):
+        name = key[5:]
+        if value not in pad.options().get(name,[]):
+            raise ValueError("Invalid controller setting")
+        RELAY.cfg = {**RELAY.cfg,name:value}
+        return "" if RELAY.status=="Active" else "Saved. Applies when the virtual gamepad starts."
+    if key=="right_gyro":
+        if value not in ("true","false"):
+            raise ValueError("Expected on or off")
+        before = native.configure(SYS,ACTIONS,"Right gyro",None,"")
+        native.configure(SYS,ACTIONS,"Right gyro",[value],before["token"])
+        return ""
+    return write(key,value)
+
+
+@contextmanager
+def settings_session():
+    # Rebind may recreate the HID device in Linux mode. Preserve Windows only
+    # across our own transaction, never across an unrelated reconnect.
+    previous=None
+    if fan.supported(SYS):
+        try:
+            path,mode=controller_mode()
+            if mode=="windows":
+                previous=(path.parent.parent,legion_usb.locate(SYS)[2:])
+        except (ValueError,OSError):
+            pass
+    claimed=False
+    try:
+        with legion_usb.session(SYS) as send:
+            claimed=True
+            yield send
+    finally:
+        if claimed and previous is not None:
+            try:
+                time.sleep(2)
+                path,mode=controller_mode()
+                if (path.parent.parent,legion_usb.locate(SYS)[2:])!=previous:
+                    raise ValueError("Controller changed")
+                if mode=="linux":
+                    legion_usb.rear_mode(SYS,(path.parent.parent.parent,*previous[1]),"windows")
+            except (OSError,ValueError) as exc:
+                raise OSError("Windows mode unconfirmed. Press Refresh, then reload controller settings. "+str(exc)) from exc
+
+
+def rear_record(key,target):
+    label=next(name for name,code in ACTIONS.items() if code==target)
+    return dict(values=[label if target else "Unassigned"],
+                token="01"+legion_usb.rear_row(key,target).hex(),transport="usb",rear=True)
+
+
+def edit_rear(key,values,expected):
+    if not isinstance(values,list) or len(values)!=1 or not isinstance(values[0],str):
+        raise ValueError("Choose a rear button assignment")
+    target=0 if values[0]=="Clear" else ACTIONS.get(values[0])
+    if target is None or expected not in {
+            "01"+legion_usb.rear_row(key,n).hex() for n in ACTIONS.values() if n!=target}:
+        raise ValueError("Read the rear button again before editing")
+    device=legion_usb.rear_identity(SYS)
+    _,mode=legion_usb.rear_state(SYS,device)
+    legion_usb.check_y1_device(SYS,mode)
+    try:
+        with legion_usb.rear_session(SYS,device) as send:
+            before=legion_usb.rear_snapshot(send)
+            if "01"+before[key].hex()!=expected:
+                raise ValueError("Mapping changed. Refresh before editing.")
+            legion_usb.backup_rows(before)
+            if legion_usb.rear_snapshot(send)!=before:
+                raise ValueError("Mappings changed during setup. No write.")
+            wanted={**before,key:legion_usb.rear_row(key,target)}
+            legion_usb.rear_write(send,key,target)
+            if legion_usb.rear_snapshot(send)!=wanted:
+                raise OSError("Unexpected mapping readback. Refresh before retrying.")
+        with legion_usb.rear_session(SYS,device) as send:
+            if legion_usb.rear_snapshot(send)!=wanted:
+                raise OSError("Mappings changed after reconnect. Refresh before retrying.")
+    finally:
+        legion_usb.rear_mode(SYS,device,mode)
+    return rear_record(key,target)
+
+
+# On the test unit (83E1) the controller stops answering on the claimed interface after a
+# layout SET until it is claimed again, so in-session readback only adds delay.
+CONFIRM_ON_NEW_SESSION = {"Layout"}
+
+
+def confirm_write(name, spec, written):
+    time.sleep(1)
+    with settings_session() as send:
+        record = native.transaction(send,spec,ACTIONS,None,"")
+    if bytes.fromhex(record["token"]) != written:
+        raise OSError("Write not confirmed after reconnecting. Reload before retrying.")
+    return record
+
+
+def direct_config(name, values, expected):
+    spec = native.plugin_fields(ACTIONS)[name]
+    written = None
+    try:
+        with settings_session() as send:
+            result = native.transaction(send,spec,ACTIONS,values,expected,
+                                        confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
+            written = bytes.fromhex(result["token"])
+    except OSError as exc:
+        written = written or getattr(exc, "written", None)
+        if values is None or written is None:
+            raise
+        # An acknowledged write can still fail its readback or the driver handback.
+        LOG.warning("Confirming %s after: %s", name, exc)
+        try:
+            return confirm_write(name, spec, written)
+        except OSError:
+            raise exc
+    if result.pop("unconfirmed", False):
+        return confirm_write(name, spec, written)
+    return result
+
+
+def route_config(name, values, expected, transport):
+    # Only a failed GET can change transport. A SET may have already succeeded.
+    if values is not None and name.startswith("Map "):
+        if name[4:] in native.REAR and transport=="usb":
+            return edit_rear(native.REAR[name[4:]],values,expected)
+        raise ValueError("Only rear buttons are editable via Direct USB")
+    if transport not in ("auto","hid","usb"):
+        raise ValueError("Unknown controller connection")
+    if transport=="auto" and values is not None:
+        raise ValueError("Read the controller before choosing a write connection")
+    if transport!="usb":
+        try:
+            result = native.configure(SYS,ACTIONS,name,values,expected)
+            return dict(result,transport="hid")
+        except TimeoutError:
+            if transport!="auto" or values is not None:
+                raise
+    return dict(direct_config(name,values,expected),transport="usb")
+
+
+def read_firmware_panel(mode):
+    if mode not in ("hid","auto","usb"):
+        raise ValueError("Unknown connection")
+    fields = native.plugin_fields(ACTIONS)
+
+    def collect(send=None):
+        records = {}
+        timeouts = 0
+        for name,spec in fields.items():
+            try:
+                if send is None:
+                    record = native.configure(SYS,ACTIONS,name,None,"")
+                else:
+                    record = native.transaction(send,spec,ACTIONS,None,"")
+                records[name] = dict(record,transport="usb" if send else "hid")
+                timeouts = 0
+            except ValueError:
+                # Unknown records stay unavailable, never writable.
+                timeouts = 0
+            except TimeoutError:
+                if send is None and mode=="auto":
+                    raise
+                timeouts += 1
+                if timeouts>=3:
+                    break
+        return records
+
+    if mode!="usb":
+        try:
+            return collect()
+        except TimeoutError:
+            if mode!="auto":
+                raise
+    with settings_session() as send:
+        result=collect(send)
+    try:
+        path,os_mode=controller_mode()
+        legion_usb.check_y1_device(SYS,os_mode)
+    except (OSError,ValueError):
+        return result
+    for label,key in native.REAR.items():
+        name="Map "+label
+        if name in result:
+            raw=bytes.fromhex(result[name]["token"])
+            record=rear_record(key,raw[3])
+            if record["token"]==result[name]["token"]:
+                result[name]=record
+    return result
+
+
+class Plugin:
+    async def _main(self):
+        self.restore = asyncio.create_task(restore_loop())
+
+    async def _unload(self):
+        if getattr(self, "restore", None):
+            self.restore.cancel()
+        async with LOCK:
+            RELAY.close()
+
+    @logged
+    async def firmware_panel(self, mode):
+        async with LOCK:
+            if RELAY.status=="Active":
+                raise ValueError("Stop the virtual gamepad before reading firmware settings")
+            return await asyncio.to_thread(read_firmware_panel,mode)
+
+    @logged
+    async def firmware(self, name, values, expected, transport="auto"):
+        async with LOCK:
+            if RELAY.status=="Active":
+                raise ValueError("Stop the virtual gamepad before editing firmware settings")
+            return await asyncio.to_thread(route_config,name,values,expected,transport)
+
+    @logged
+    async def thermal(self, target, expected):
+        async with LOCK:
+            if not fan.available(SYS):
+                raise ValueError("Requires Lenovo 83E1 and acpi_call")
+            # Writing the profile behind the kernel's back would fight power-profiles-daemon and Steam.
+            if target is not None and kernel_profile() is not None:
+                raise ValueError("The system manages the power profile. Change it in Steam's Performance settings.")
+            return await asyncio.to_thread(fan.thermal,target,expected)
+
+    @logged
+    async def cooling(self, points, expected):
+        async with LOCK:
+            if not fan.available(SYS):
+                raise ValueError("Fan controls unavailable")
+            return await asyncio.to_thread(fan_table,points,expected)
+
+    @logged
+    async def telemetry(self):
+        async with LOCK:
+            result = await asyncio.to_thread(power.telemetry,SYS)
+            kernel = kernel_profile()
+            extra = {"kernel": kernel} if kernel else {}
+            if RESTORE["note"]:
+                extra["restore"] = RESTORE["note"]
+            return {**result, **extra}
+
+    @logged
+    async def settings(self):
+        async with LOCK:
+            return await asyncio.to_thread(lambda: snapshot()+extra())
+
+    @logged
+    async def change(self, key, value):
+        async with LOCK:
+            return await asyncio.to_thread(update, key, value)
