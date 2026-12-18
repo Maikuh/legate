@@ -1,1 +1,11 @@
-{"name":"Legate","author":"Legate contributors","flags":["root"],"api_version":1,"publish":{"tags":["controller"],"description":"Legion Go controller quick settings","image":""}}
+{
+  "name": "Legate",
+  "author": "Maikuh",
+  "flags": ["root"],
+  "api_version": 1,
+  "publish": {
+    "tags": ["controller", "lighting", "fan", "root"],
+    "description": "Legion Space's controller, lighting, power and fan settings for the original Lenovo Legion Go (83E1), without Windows.",
+    "image": "https://raw.githubusercontent.com/Maikuh/legate/main/assets/store.png"
+  }
+}
