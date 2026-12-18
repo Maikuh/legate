@@ -4,6 +4,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 ### Added
 
 - Lighting: *Restore brightness after sleep*, on by default. Steam fades the rings to 0 before sleep, and its restore can be lost while the controller reconnects after wake; Legate then puts back the brightness from before the fade.
