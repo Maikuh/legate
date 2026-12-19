@@ -4,6 +4,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-19
+
 ### Added
 
 - The fan curve editor keeps your last edited curve as *My curve*, so trying a preset or Firmware default no longer loses it.
