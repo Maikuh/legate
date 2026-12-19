@@ -28,6 +28,8 @@ jobs:
           cache: pnpm
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm lint
+      - run: pnpm fmt:check
       - run: pnpm exec tsc --noEmit
       - run: pnpm run build
       - run: node tests/test-ui.mjs
