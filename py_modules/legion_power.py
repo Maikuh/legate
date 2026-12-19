@@ -154,3 +154,51 @@ def telemetry(sys):
     except (OSError, ValueError):
         pass
     return result
+
+
+def battery_node(sys):
+    # The 83E1 names it BATT; match on type rather than name.
+    for node in sorted((sys / "class/power_supply").glob("*")):
+        try:
+            if (node / "type").read_text().strip() == "Battery":
+                return node
+        except OSError:
+            continue
+    return None
+
+
+def battery(sys):
+    """Read-only battery state from the kernel; fields the firmware leaves out or reports as 0 are omitted."""
+    node = battery_node(sys)
+    if node is None:
+        return {}
+
+    def read(name):
+        try:
+            return (node / name).read_text().strip()
+        except OSError:
+            return None
+
+    def number(name):
+        try:
+            return int(read(name))
+        except (TypeError, ValueError):
+            return 0
+
+    result = {}
+    if (read("capacity") or "").isdigit():
+        result["capacity"] = number("capacity")
+    if read("status"):
+        result["status"] = read("status")
+    full, design = number("energy_full"), number("energy_full_design")
+    if full and design:
+        result.update(full_wh=round(full / 1e6, 1), design_wh=round(design / 1e6, 1))
+    else:
+        full, design = number("charge_full"), number("charge_full_design")
+    if full and design:
+        result["health"] = round(100 * full / design)
+    if number("cycle_count"):
+        result["cycles"] = number("cycle_count")
+    if number("power_now"):
+        result["power_w"] = round(number("power_now") / 1e6, 1)
+    return result

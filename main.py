@@ -938,6 +938,10 @@ class Plugin:
             return {**result, **extra}
 
     @logged
+    async def battery(self):
+        return await asyncio.to_thread(power.battery,SYS)
+
+    @logged
     async def settings(self):
         async with LOCK:
             return await asyncio.to_thread(lambda: snapshot()+extra())

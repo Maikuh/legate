@@ -14,6 +14,15 @@ export type Setting = {
 export type Values = (string | number)[];
 export type FirmwareRecord = { values: Values; token: string; transport: string; readonly?: boolean; rear?: boolean };
 export type Telemetry = { cpu?: number; fan?: number; profile?: string; kernel?: string; restore?: string };
+export type Battery = {
+  capacity?: number;
+  status?: string;
+  health?: number;
+  full_wh?: number;
+  design_wh?: number;
+  cycles?: number;
+  power_w?: number;
+};
 export type Fan = {
   points: number[];
   original: number[];
@@ -32,6 +41,7 @@ export const rpc = {
   thermal: callable<[string | null, string], string>("thermal"),
   cooling: callable<[number[] | null, number[]], Fan>("cooling"),
   telemetry: callable<[], Telemetry>("telemetry"),
+  battery: callable<[], Battery>("battery"),
   frontendReady: callable<[], string[]>("frontend_ready"),
 };
 
@@ -70,6 +80,7 @@ const initial = {
   colorInput: "hsv" as "hsv" | "hex",
   hexDraft: undefined as string | undefined,
   telemetry: {} as Telemetry,
+  battery: {} as Battery,
   hueSat: undefined as [number, number] | undefined,
 };
 export type State = typeof initial;

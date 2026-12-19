@@ -152,6 +152,24 @@ class Power(unittest.TestCase):
         self.assertEqual([c for c in firmware.calls if c.startswith("WMAE")], ["WMAE 0 0x11 b01000304"])
 
 
+    def test_battery_reads_kernel_fields(self):
+        self.assertEqual(power.battery(self.sys), {}, "no battery node")
+        self.file("class/power_supply/ACAD/type", "Mains\n")
+        for name, value in (("type", "Battery"), ("capacity", "19"), ("status", "Charging"),
+                            ("energy_full", "43200000"), ("energy_full_design", "49200000"),
+                            ("cycle_count", "289"), ("power_now", "3584000")):
+            self.file(f"class/power_supply/BATT/{name}", value + "\n")
+        self.assertEqual(power.battery(self.sys), {"capacity": 19, "status": "Charging", "full_wh": 43.2,
+                                                   "design_wh": 49.2, "health": 88, "cycles": 289, "power_w": 3.6})
+        self.file("class/power_supply/BATT/cycle_count", "0\n")
+        self.file("class/power_supply/BATT/power_now", "0\n")
+        for name in ("energy_full", "energy_full_design"):
+            (self.sys / "class/power_supply/BATT" / name).unlink()
+        self.file("class/power_supply/BATT/charge_full", "4500000\n")
+        self.file("class/power_supply/BATT/charge_full_design", "5000000\n")
+        self.assertEqual(power.battery(self.sys), {"capacity": 19, "status": "Charging", "health": 90},
+                         "zero cycles and power are unknown; charge_* gives health without Wh")
+
     def test_full_speed_round_trip(self):
         state = {"value": 0}
         def put(cmd):

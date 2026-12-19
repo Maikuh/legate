@@ -95,6 +95,15 @@ const api = {
     return "";
   },
   thermal: () => firmwareProfile,
+  battery: () => ({
+    capacity: 19,
+    status: "Charging",
+    power_w: 3.6,
+    health: 88,
+    full_wh: 43.2,
+    design_wh: 49.2,
+    cycles: 289,
+  }),
   telemetry: () => ({
     cpu: 55,
     fan: 3300,
@@ -243,7 +252,10 @@ const flush = async () => {
 render();
 effects.splice(0).forEach((fn) => fn());
 await flush();
-assert.deepEqual(titles(), ["Back buttons", "Lighting", "Controller", "Power", "Cooling"]);
+assert.deepEqual(titles(), ["Back buttons", "Lighting", "Controller", "Power", "Battery", "Cooling"]);
+assert.equal(byLabel("Charge").props.children, "19% · Charging · 3.6 W");
+assert.equal(byLabel("Health").props.children, "88% · 43.2 of 49.2 Wh");
+assert.equal(byLabel("Charge cycles").props.children, 289);
 assert.ok(!byLabel("Custom color"), "raw RGB row is not a control");
 assert.ok(!byLabel("Speed"), "speed hidden for a static colour");
 byLabel("Effect").props.onChange({ data: "breathe" });
@@ -420,7 +432,7 @@ await flush();
 assert.equal(calls.filter((c) => c[0] === "firmware_panel").length, 1, "auto-load happens only once");
 assert.ok(button("Reload from controller"));
 assert.deepEqual(
-  calls.filter((c) => c[0] !== "telemetry").at(-1),
+  calls.filter((c) => !["telemetry", "battery"].includes(c[0])).at(-1),
   ["settings"],
   "settings re-read after a rebinding read",
 );
@@ -522,4 +534,4 @@ assert.ok(byLabel("Left trigger starts at"), "analog settings remain");
 console.log(
   "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons",
 );
-process.exit(0); // the Cooling readout keeps polling while open
+process.exit(0); // the Cooling readout and Battery section keep polling while open

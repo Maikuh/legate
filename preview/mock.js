@@ -164,6 +164,9 @@ const api = {
     else analog[name] = values;
     return rec(name, name in rear ? [rear[name]] : values);
   },
+  async battery() {
+    return { capacity: 19, status: "Charging", power_w: 3.6, health: 88, full_wh: 43.2, design_wh: 49.2, cycles: 289 };
+  },
   async telemetry() {
     await wait(80);
     return { cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) };

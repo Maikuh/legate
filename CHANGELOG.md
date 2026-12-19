@@ -7,6 +7,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 ### Added
 
 - The fan curve editor keeps your last edited curve as *My curve*, so trying a preset or Firmware default no longer loses it.
+- A *Battery* section shows charge, power draw, battery health and charge cycles.
 
 ### Changed
 

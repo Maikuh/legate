@@ -3,6 +3,7 @@ import { addEventListener, definePlugin, removeEventListener, toaster } from "@d
 import { ButtonItem, Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect } from "react";
 import { FaGamepad } from "react-icons/fa";
+import { Battery } from "./Battery";
 import { Controller } from "./Controller";
 import { Cooling } from "./Cooling";
 import { Device } from "./Device";
@@ -24,6 +25,7 @@ function Panel() {
         autoLoad={find("pref/auto_load")}
       />
       <Device rows={rows} />
+      <Battery />
       <Cooling row={find("fan")} full={find("full_speed")} restore={find("pref/fan_restore")} />
       <Virtual rows={rows} />
       <PanelSection>
