@@ -17,6 +17,7 @@ export type Telemetry = { cpu?: number; fan?: number; profile?: string; kernel?:
 export type Fan = {
   points: number[];
   original: number[];
+  custom: number[];
   presets: Record<string, number[]>;
   choices: number[][];
   labels: number[];

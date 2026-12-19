@@ -1,4 +1,4 @@
-import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, ToggleField } from "@decky/ui";
+import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { useEffect } from "react";
 import { Setting, changeSetting, errorText, getState, rpc, run, update, useStore } from "./store";
 
@@ -44,6 +44,9 @@ const nearest = (options: number[], value: number, floor = -Infinity, ceiling = 
   return pool.reduce((best, o) => (Math.abs(o - value) < Math.abs(best - value) ? o : best), pool[0]);
 };
 
+// Firmware default levels fall outside Legion Space's choices; its slider sits on the closest one.
+export const nearestIndex = (options: number[], value: number) => options.indexOf(nearest(options, value));
+
 /** Sets one of the nine points and moves the others onto their choices so the curve keeps rising. */
 export function setPoint(draft: number[], choices: number[][], index: number, value: number) {
   const next = draft.slice(0, 9);
@@ -56,8 +59,13 @@ export function setPoint(draft: number[], choices: number[][], index: number, va
 function FanCurve({ busy }: { busy: boolean }) {
   const { fan, fanDraft } = useStore();
   if (!fan) return null;
-  const rpm = (level: number) => `${level * fan.rpm} rpm`;
-  const presets: Record<string, number[]> = { ...fan.presets, "Firmware default": fan.original };
+  // Firmware levels read as percent: 100 is Legion Space's top speed, the firmware's own table reaches 115.
+  const speed = (level: number) => `${level}% · ${level * fan.rpm} rpm`;
+  const presets: Record<string, number[]> = {
+    ...fan.presets,
+    ...(fan.custom.length ? { "My curve": fan.custom } : {}),
+    "Firmware default": fan.original,
+  };
   const preset = Object.keys(presets).find((k) => same(presets[k], fanDraft));
   const dirty = !same(fanDraft, fan.points);
   return (
@@ -74,19 +82,31 @@ function FanCurve({ busy }: { busy: boolean }) {
       </PanelSectionRow>
       {fan.labels.map((temp, i) => (
         <PanelSectionRow key={i}>
-          <DropdownItem
-            label={`${temp} °C`}
+          <SliderField
+            label={`${temp} °C · ${speed(fanDraft[i])}`}
             disabled={busy}
-            selectedOption={fanDraft[i]}
-            strDefaultLabel={rpm(fanDraft[i])}
-            rgOptions={fan.choices[i].map((data) => ({ data, label: rpm(data) }))}
-            onChange={({ data }) => update({ fanDraft: setPoint(fanDraft, fan.choices, i, data) })}
+            value={nearestIndex(fan.choices[i], fanDraft[i])}
+            min={0}
+            max={fan.choices[i].length - 1}
+            step={1}
+            validValues="steps"
+            notchCount={fan.choices[i].length}
+            notchLabels={fan.choices[i].map((level, notchIndex) => ({
+              notchIndex,
+              label: `${level}%`,
+              value: notchIndex,
+            }))}
+            notchTicksVisible
+            onChange={(index) => {
+              const level = fan.choices[i][index];
+              if (level !== fanDraft[i]) update({ fanDraft: setPoint(fanDraft, fan.choices, i, level) });
+            }}
           />
         </PanelSectionRow>
       ))}
       <PanelSectionRow>
         <Field
-          description={`Above ${fan.labels[8]} °C: ${rpm(fanDraft[9])}. Speeds and temperatures follow Legion Space; Firmware default is the curve this handheld had before any change.`}
+          description={`Above ${fan.labels[8]} °C: ${speed(fanDraft[9])}. Speeds and temperatures follow Legion Space, where 100% is its top speed. My curve is your last saved edit; Firmware default is the curve this handheld had before any change.`}
         />
       </PanelSectionRow>
       {dirty ? (

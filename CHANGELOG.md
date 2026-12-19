@@ -4,6 +4,15 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- The fan curve editor keeps your last edited curve as *My curve*, so trying a preset or Firmware default no longer loses it.
+
+### Changed
+
+- Fan speeds show as percent with rpm (for example 60% · 4500 rpm). 100% is Legion Space's top speed; the firmware's own curve reaches 115%.
+- Each fan curve point is a notched slider instead of a dropdown, with the same Legion Space speeds.
+
 ### Fixed
 
 - *Restore brightness after sleep* did nothing after a long sleep (overnight), because the system clock it used to tell Steam's fade from a chosen 0 kept running for part of the sleep.

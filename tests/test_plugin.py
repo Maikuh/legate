@@ -128,7 +128,7 @@ class Offline(unittest.TestCase):
             self.assertNotIn("pref/fan_original", {r["id"] for r in main.extra()})
             self.assertEqual({r["id"]: r for r in main.extra()}["pref/auto_load"]["value"], "true")
             (self.root / "settings/prefs.json").write_text("{broken")
-            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": []})
+            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": [], "fan_custom": []})
             with self.assertRaises(ValueError):
                 main.update("pref/other", "true")
 
@@ -157,6 +157,21 @@ class Offline(unittest.TestCase):
                 with self.assertRaises(OSError):
                     main.fan_table(list(main.fan.DEFAULT), firmware)
             self.assertEqual(main.read_prefs()["fan_saved"], [], "failed write is not saved")
+
+    def test_fan_custom_survives_presets_and_reset(self):
+        firmware=[5,5,5,10,30,55,70,85,100,115]
+        mine=[44,48,48,55,60,71,79,87,87,87]
+        with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}), \
+             patch.object(main.fan, "current", return_value=tuple(firmware)), patch.object(main.fan, "apply"):
+            self.assertEqual(main.fan_table(None, [])["custom"], [])
+            main.fan_table(list(main.fan.DEFAULT), firmware)
+            self.assertEqual(main.read_prefs()["fan_custom"], [], "a preset is not My curve")
+            self.assertEqual(main.fan_table(mine, firmware)["custom"], mine)
+            main.fan_table(list(main.fan.PRESETS["Maximum"]), mine)
+            main.fan_table(firmware, list(main.fan.PRESETS["Maximum"]))
+            self.assertEqual(main.fan_table(None, [])["custom"], mine, "kept through presets and reset")
+            main.write_pref("fan_custom", [1,2,3])
+            self.assertEqual(main.fan_table(None, [])["custom"], [], "an invalid record is hidden")
 
     def test_restore_step(self):
         firmware=[5,5,5,10,30,55,70,85,100,115]

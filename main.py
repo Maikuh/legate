@@ -314,8 +314,10 @@ def controller_mode():
 
 # fan_original: the firmware's own Custom fan table, saved at the first read so it can be restored.
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
+# fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": []}
+PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": [],
+         "fan_custom": []}
 
 
 def prefs_file():
@@ -352,16 +354,24 @@ def firmware_table():
     return original
 
 
+def custom_curve():
+    custom = read_prefs()["fan_custom"]
+    return custom if fan.valid(custom) else []
+
+
 def fan_table(points, expected):
     original = firmware_table()
     if points is not None:
         fan.apply(points,expected,original)
-        write_pref("fan_saved", [] if original and list(points)==original else list(points))
+        points = list(points)
+        write_pref("fan_saved", [] if original and points==original else points)
+        if points!=original and tuple(points) not in fan.PRESETS.values():
+            write_pref("fan_custom", points)
     current = list(fan.current())
     if not original and not fan.valid(current):
         original = current
         write_pref("fan_original", current)
-    return dict(points=current, original=original, presets={k:list(v) for k,v in fan.PRESETS.items()},
+    return dict(points=current, original=original, custom=custom_curve(), presets={k:list(v) for k,v in fan.PRESETS.items()},
                 choices=[list(c) for c in fan.CHOICES], labels=list(fan.LABELS), rpm=fan.RPM_PER_LEVEL)
 
 

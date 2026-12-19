@@ -43,6 +43,7 @@ let charge = false,
   light = true;
 let profile = "Balanced",
   fan = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+  customFan = [],
   relay = "Stopped";
 const rec = (name, values) => ({
   values,
@@ -178,9 +179,17 @@ const api = {
   async cooling(points) {
     await wait(400);
     if (points) fan = points;
+    const presets = {
+      "Legion Space default": [44, 48, 55, 60, 71, 79, 87, 87, 100, 100],
+      Quietest: [44, 44, 44, 55, 60, 71, 79, 79, 79, 79],
+      Maximum: [55, 55, 55, 60, 71, 87, 100, 100, 100, 100],
+    };
+    if (points && points[0] !== 5 && !Object.values(presets).some((p) => p.join() === points.join()))
+      customFan = points;
     return {
       points: fan,
       original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+      custom: customFan,
       rpm: 75,
       labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
       choices: [
@@ -194,11 +203,7 @@ const api = {
         [79, 87, 100],
         [79, 87, 100],
       ],
-      presets: {
-        "Legion Space default": [44, 48, 55, 60, 71, 79, 87, 87, 100, 100],
-        Quietest: [44, 44, 44, 55, 60, 71, 79, 79, 79, 79],
-        Maximum: [55, 55, 55, 60, 71, 87, 100, 100, 100, 100],
-      },
+      presets,
     };
   },
 };

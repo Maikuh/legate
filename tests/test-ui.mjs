@@ -12,7 +12,8 @@ let mode = "linux",
   autoLoad = false;
 let fanRestore = false,
   effect = "monocolor";
-let fanPoints = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+let fanCustom = [],
+  fanPoints = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
   firmwareProfile = "Custom",
   kernelProfile = "Custom";
 const rear = Object.fromEntries(REAR.map((k) => ["Map " + k, "Unassigned"]));
@@ -103,9 +104,11 @@ const api = {
   }),
   cooling: (points) => (
     (fanPoints = points || fanPoints),
+    points && points[0] === 44 && points[1] === 44 && (fanCustom = points),
     {
       points: fanPoints,
       original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+      custom: fanCustom,
       rpm: 75,
       labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
       choices: [
@@ -218,14 +221,14 @@ const colorRow = () =>
   render().find((e) => e.type === "DropdownItem" && e.props.rgOptions.some((o) => o.data === "Ice"));
 const getDraft = () =>
   render()
-    .filter((e) => e.type === "DropdownItem" && String(e.props.label).endsWith(" °C"))
-    .map((e) => e.props.selectedOption)
+    .filter((e) => e.type === "SliderField" && / °C · /.test(e.props.label))
+    .map((e) => Number(e.props.label.match(/ · (\d+)%/)[1]))
     .concat(
       Number(
         render()
           .find((e) => e.type === "Field" && (e.props.description || "").startsWith("Above"))
-          .props.description.match(/: (\d+) rpm/)[1],
-      ) / 75,
+          .props.description.match(/: (\d+)%/)[1],
+      ),
     );
 const byLabel = (label) => render().find((e) => e.props.label === label);
 const button = (text) => render().find((e) => e.type === "ButtonItem" && e.props.children === text);
@@ -316,25 +319,33 @@ await render()
   .props.onClick();
 await flush();
 const curve = () => render().find((e) => e.type === "DropdownItem" && e.props.label === "Curve");
-const points = () => render().filter((e) => e.type === "DropdownItem" && String(e.props.label).endsWith(" °C"));
+const points = () => render().filter((e) => e.type === "SliderField" && / °C · /.test(e.props.label));
+const pick = (i, level) =>
+  points()[i].props.onChange(points()[i].props.notchLabels.find((n) => n.label === `${level}%`).notchIndex);
 assert.equal(curve().props.selectedOption, "Firmware default", "the firmware's own curve opens as-is");
 assert.equal(points().length, 9);
-assert.equal(points()[0].props.strDefaultLabel, "375 rpm", "levels are shown in rpm (x75)");
+assert.equal(points()[0].props.label, "45 °C · 5% · 375 rpm", "levels are shown as percent and rpm (x75)");
+assert.equal(points()[0].props.value, 0, "an off-choice firmware level sits on the closest notch");
 assert.deepEqual(
-  points()[8].props.rgOptions.map((o) => o.label),
-  ["5925 rpm", "6525 rpm", "7500 rpm"],
+  points()[8].props.notchLabels.map((n) => n.label),
+  ["79%", "87%", "100%"],
 );
-points()[0].props.onChange({ data: 44 });
+assert.equal(points()[3].props.notchCount, 2);
+assert.ok(!curve().props.rgOptions.some((o) => o.data === "My curve"), "no My curve before an edit is saved");
+pick(0, 44);
 assert.deepEqual(
   getDraft(),
   [44, 44, 44, 55, 60, 71, 79, 87, 100, 100],
   "editing moves every point onto allowed, rising speeds",
 );
-points()[4].props.onChange({ data: 71 });
+pick(4, 71);
 assert.deepEqual(getDraft(), [44, 44, 44, 55, 71, 71, 79, 87, 100, 100]);
-points()[4].props.onChange({ data: 60 });
-points()[8].props.onChange({ data: 79 });
+pick(4, 60);
+pick(8, 79);
 assert.deepEqual(getDraft(), [44, 44, 44, 55, 60, 71, 79, 79, 79, 79], "lowering pulls earlier points down");
+await button("Save fan curve").props.onClick();
+await flush();
+assert.equal(curve().props.selectedOption, "My curve", "a saved edit becomes My curve");
 curve().props.onChange({ data: "Legion Space default" });
 await button("Save fan curve").props.onClick();
 await flush();
@@ -347,6 +358,9 @@ assert.deepEqual(
   [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
   "restore sends the original table",
 );
+curve().props.onChange({ data: "My curve" });
+assert.deepEqual(getDraft(), [44, 44, 44, 55, 60, 71, 79, 79, 79, 79], "My curve survives saving presets");
+button("Discard").props.onClick();
 button("Done").props.onClick();
 // The firmware's live mode wins over the kernel's platform_profile, and leaving Custom closes the editor.
 await render()

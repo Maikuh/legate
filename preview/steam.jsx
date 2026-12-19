@@ -61,15 +61,19 @@ const SliderField = ({
   onChange,
   disabled,
   valueSuffix = "",
+  showValue,
+  notchLabels,
 }) => (
   <Row
     label={
       <>
         {label}
-        <span className="val">
-          {value}
-          {valueSuffix}
-        </span>
+        {showValue && (
+          <span className="val">
+            {value}
+            {valueSuffix}
+          </span>
+        )}
       </>
     }
     description={description}
@@ -85,6 +89,13 @@ const SliderField = ({
       disabled={disabled}
       onChange={(e) => onChange?.(Number(e.target.value))}
     />
+    {notchLabels && (
+      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, opacity: 0.7 }}>
+        {notchLabels.map((n) => (
+          <span key={n.notchIndex}>{n.label}</span>
+        ))}
+      </div>
+    )}
   </Row>
 );
 
