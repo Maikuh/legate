@@ -89,6 +89,8 @@ In the kernel log, one wake showed the disconnect before `PM: suspend exit` with
 
 _Restore brightness after sleep_ in 0.3.0 did not restore anything: in the wake logger's record, no ring write followed the wake and the rings stayed at 0 until set by hand. Brightness had been at 0 for 18 minutes and was then set to 50 and 70 less than 15 seconds before the sleep. Inferred cause: 0.3.0 only remembered a value that held for 10 s, polled under the plugin lock that panel writes held, and so still remembered the long 0. The fix after 0.3.0 remembers a value seen on two polls in a row or written by Legate, polls without the lock, and checks the controller's own brightness after wake. With that fix (`0a22de9`) the rings came back after wake, several seconds after the controller reappeared. With `f2b0696`, which writes 0.5 s after the driver binds and fades in over about 0.35 s, the rings faded in and felt faster; the time was not measured.
 
+After an 18 h sleep with `f2b0696` (2026-12-19), the rings stayed at 0. Steam's fade ended at 17:37:37 and suspend entered at 17:37:38, but Legate logged `dimmed for sleep False`. The wake logger reported 66248 s asleep (CLOCK_BOOTTIME − CLOCK_MONOTONIC) against 66279 s of wall time, so CLOCK_MONOTONIC advanced about 31 s during the sleep, past the 15 s window Legate measured from the fade to the wake. The fix measures that window to the last poll before sleep. Not yet run on the handheld.
+
 The panel showed the brightness from before sleep until a change made it read again: it only read the controller when first opened.
 
 ## Known gaps

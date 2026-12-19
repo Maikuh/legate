@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Fixed
+
+- *Restore brightness after sleep* did nothing after a long sleep (overnight), because the system clock it used to tell Steam's fade from a chosen 0 kept running for part of the sleep.
+
 ## [0.3.1] - 2026-12-18
 
 ### Changed

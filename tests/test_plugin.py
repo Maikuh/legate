@@ -424,6 +424,11 @@ class Rings(unittest.TestCase):
         self.lit_then_sleep(50)
         self.assertEqual(self.keeper.lit, 50)
 
+    def test_restores_when_the_clock_ran_during_sleep(self):
+        self.lit_then_sleep(80)
+        ready = self.reconnect(35.0)
+        self.assertEqual(self.step(ready + main.RING_READY), 80)
+
     def test_a_missed_end_of_fade_still_counts(self):
         self.lit_then_sleep(60, fade=False)
         ready = self.reconnect(2.0)

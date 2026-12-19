@@ -508,7 +508,7 @@ class RingKeeper:
 
     def __init__(self, query=ring_query, fade=ring_fade):
         self.query, self.fade = query, fade
-        self.value = self.lit = self.zero_at = self.asleep = self.ready_at = None
+        self.value = self.lit = self.zero_at = self.polled_at = self.asleep = self.ready_at = None
         self.target = None
         self.resumed_until = self.check_at = 0.0
         self.attempts = 0
@@ -524,7 +524,7 @@ class RingKeeper:
         """Returns the brightness written, or None."""
         if self.asleep is not None and asleep - self.asleep > 1:
             self.resume(now)
-        self.asleep = asleep
+        self.asleep, self.polled_at = asleep, now
         path = SYS / RING_LED / "brightness"
         try:
             value = int(path.read_text())
@@ -561,7 +561,8 @@ class RingKeeper:
 
     def resume(self, now):
         # A poll can miss the end of the fade, so rings still lit at the last poll count too.
-        dimmed = bool(self.value) or (self.zero_at is not None and now - self.zero_at <= RING_FADE)
+        # Measured to the last poll, not now: CLOCK_MONOTONIC kept running for ~30 s of an 18 h s2idle sleep.
+        dimmed = bool(self.value) or (self.zero_at is not None and self.polled_at - self.zero_at <= RING_FADE)
         LOG.info("Wake: ring brightness %s, last lit %s, dimmed for sleep %s", self.value, self.lit, dimmed)
         if dimmed and self.lit:
             self.target, self.attempts = self.lit, 0
