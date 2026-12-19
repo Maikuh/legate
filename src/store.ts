@@ -2,15 +2,25 @@ import { callable } from "@decky/api";
 import { useSyncExternalStore } from "react";
 
 export type Setting = {
-  id: string; label: string; value: string; options: string[];
-  light?: boolean; section?: string; actions?: string[]; platform?: string | null;
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  light?: boolean;
+  section?: string;
+  actions?: string[];
+  platform?: string | null;
 };
 export type Values = (string | number)[];
 export type FirmwareRecord = { values: Values; token: string; transport: string; readonly?: boolean; rear?: boolean };
 export type Telemetry = { cpu?: number; fan?: number; profile?: string; kernel?: string; restore?: string };
 export type Fan = {
-  points: number[]; original: number[]; presets: Record<string, number[]>;
-  choices: number[][]; labels: number[]; rpm: number;
+  points: number[];
+  original: number[];
+  presets: Record<string, number[]>;
+  choices: number[][];
+  labels: number[];
+  rpm: number;
 };
 
 export const rpc = {
@@ -28,7 +38,12 @@ export const rpc = {
 // so the text survives only as the traceback's last line.
 export const errorText = (e: unknown) => {
   const traceback = (e as { pythonTraceback?: string } | null)?.pythonTraceback;
-  const last = (traceback || String(e)).split("\n").map(l => l.trim()).filter(Boolean).pop() || "";
+  const last =
+    (traceback || String(e))
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .pop() || "";
   return last.replace(/^(\w+\.)*\w*(Error|Exception):\s*/, "") || "Request failed. See the Legate log in Decky.";
 };
 
@@ -62,11 +77,19 @@ const listeners = new Set<() => void>();
 
 export function update(patch: Partial<State>) {
   state = { ...state, ...patch };
-  listeners.forEach(fn => fn());
+  listeners.forEach((fn) => fn());
 }
 export const getState = () => state;
 export function useStore() {
-  return useSyncExternalStore(fn => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => state);
+  return useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    () => state,
+  );
 }
 
 /** Runs one backend call at a time and keeps the panel disabled meanwhile. */
@@ -91,7 +114,9 @@ export async function refreshSettings(message = "") {
     refreshedAt = Date.now();
     update({
       rows,
-      note: rows.length ? message : "No Legion controller found. Connect both controllers and check the hid-lenovo-go driver.",
+      note: rows.length
+        ? message
+        : "No Legion controller found. Connect both controllers and check the hid-lenovo-go driver.",
     });
   } catch (e) {
     update({ note: errorText(e) });

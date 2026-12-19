@@ -1,1 +1,2 @@
-import deckyPlugin from "@decky/rollup"; export default deckyPlugin();
+import deckyPlugin from "@decky/rollup";
+export default deckyPlugin();

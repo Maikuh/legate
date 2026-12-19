@@ -13,33 +13,33 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 
 ## Code map
 
-| Path | Role |
-|---|---|
-| `main.py` | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, startup fan restore. |
-| `py_modules/legion_native.py` | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw. |
-| `py_modules/legion_usb.py` | Direct USB transport (libusb through ctypes), rear-mapping table operations, OS mode handling. Also a diagnostic CLI (`sudo python3 py_modules/legion_usb.py --help`). |
-| `py_modules/legion_fan.py` | Lenovo ACPI profile and fan table, Legion Space's curve model. |
-| `py_modules/legion_power.py` | Charge limit, power-button lights, full fan speed, CPU and fan telemetry. |
-| `py_modules/legion_input.py` | Optional virtual gamepad (uinput relay with exclusive grab). |
-| `src/store.ts` | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it. |
-| `src/index.tsx` | Panel shell: sections in order, footer with firmware versions. |
-| `src/Controller.tsx` · `Device.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; cooling; virtual gamepad. |
-| `tests/test_*.py` · `tests/test-ui.mjs` | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend. |
+| Path                                                                | Role                                                                                                                                                                   |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.py`                                                           | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, startup fan restore.                                       |
+| `py_modules/legion_native.py`                                       | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw.                         |
+| `py_modules/legion_usb.py`                                          | Direct USB transport (libusb through ctypes), rear-mapping table operations, OS mode handling. Also a diagnostic CLI (`sudo python3 py_modules/legion_usb.py --help`). |
+| `py_modules/legion_fan.py`                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                         |
+| `py_modules/legion_power.py`                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                              |
+| `py_modules/legion_input.py`                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                           |
+| `src/store.ts`                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                           |
+| `src/index.tsx`                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                         |
+| `src/Controller.tsx` · `Device.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; cooling; virtual gamepad.                                                                       |
+| `tests/test_*.py` · `tests/test-ui.mjs`                             | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend.          |
 
 ## Where each setting comes from
 
 The backend prefers kernel interfaces and only falls back to talking to the hardware itself.
 
-| Source | Used for |
-|---|---|
-| `hid-lenovo-go` sysfs | Rumble, touchpad, touch feedback, rumble style and alerts, left gyro, sleep timer, firmware versions, controller OS mode. |
-| LED class (`go:rgb:joystick_rings`) | Lighting effect, brightness, colour. |
-| Controller vendor interface (`17ef:61eb`, usage page FFA0, report 5) | Rear mappings, triggers, dead zones, curves, button layout, right gyro. |
-| Battery `charge_types` | Charge limit when the kernel offers `Long_Life`. |
-| `/sys/class/platform-profile/` (`lenovo-wmi-gamezone`) | Power profile when the kernel manages it. Read only in Legate. |
-| hwmon (`k10temp`, `lenovo_wmi_other`) | CPU temperature; fan RPM when the kernel registers it. |
-| `/proc/acpi/call` (Lenovo `\_SB.GZFD` methods) | Fan table, profile without a kernel owner, power-button lights, full fan speed, charge limit and fan RPM fallbacks. LENOVO 83E1 only. |
-| Legacy `17ef:6182` output reports | Older controller firmware: send-only presets with no readback. |
+| Source                                                               | Used for                                                                                                                              |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `hid-lenovo-go` sysfs                                                | Rumble, touchpad, touch feedback, rumble style and alerts, left gyro, sleep timer, firmware versions, controller OS mode.             |
+| LED class (`go:rgb:joystick_rings`)                                  | Lighting effect, brightness, colour.                                                                                                  |
+| Controller vendor interface (`17ef:61eb`, usage page FFA0, report 5) | Rear mappings, triggers, dead zones, curves, button layout, right gyro.                                                               |
+| Battery `charge_types`                                               | Charge limit when the kernel offers `Long_Life`.                                                                                      |
+| `/sys/class/platform-profile/` (`lenovo-wmi-gamezone`)               | Power profile when the kernel manages it. Read only in Legate.                                                                        |
+| hwmon (`k10temp`, `lenovo_wmi_other`)                                | CPU temperature; fan RPM when the kernel registers it.                                                                                |
+| `/proc/acpi/call` (Lenovo `\_SB.GZFD` methods)                       | Fan table, profile without a kernel owner, power-button lights, full fan speed, charge limit and fan RPM fallbacks. LENOVO 83E1 only. |
+| Legacy `17ef:6182` output reports                                    | Older controller firmware: send-only presets with no readback.                                                                        |
 
 Sections only appear when their interface exists.
 
@@ -60,7 +60,7 @@ Legate tries hidraw first. The `hid-lenovo-go` driver consumes the controller's 
 
 On a GET timeout, a settings read falls back to **Direct USB**: Legate claims only the vendor interface through system `libusb-1.0.so.0`, checks bus and address, does the whole batch in one session, releases the interface and checks that `usbhid` and a new hidraw node came back. Claiming the interface rebinds the driver, so input, gyro or lighting can pause for about a second. For that reason:
 
-- reading controller settings is explicit (*Load controller settings*) or opt-in once per session (*Read when panel opens*);
+- reading controller settings is explicit (_Load controller settings_) or opt-in once per session (_Read when panel opens_);
 - the right-gyro row in the regular settings refresh reads over hidraw only and is hidden on timeout instead of falling back;
 - writes use the transport that produced the current record.
 
@@ -86,7 +86,7 @@ When the kernel exposes a platform profile, power-profiles-daemon and Steam's pe
 
 Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored) and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
 
-`_main` starts the fan restore loop. While *Restore my curve at startup* is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts raised before the frontend has loaded are queued (last three) and handed over by the `frontend_ready` RPC it calls at load.
+`_main` starts the fan restore loop. While _Restore my curve at startup_ is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts raised before the frontend has loaded are queued (last three) and handed over by the `frontend_ready` RPC it calls at load.
 
 ## Errors
 

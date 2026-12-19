@@ -6,12 +6,12 @@ Developed against one handheld: Legion Go 83E1, BIOS N3CN40WW, CachyOS (kernel 7
 
 ## Requirements
 
-| Feature | Needs |
-|---|---|
-| Lighting, rumble, touchpad, gyro, sleep timer | The `hid-lenovo-go` kernel driver |
+| Feature                                                   | Needs                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------- |
+| Lighting, rumble, touchpad, gyro, sleep timer             | The `hid-lenovo-go` kernel driver                          |
 | Back buttons, triggers, sticks, button layout, right gyro | The controller's configuration interface (USB `17ef:61eb`) |
-| Cooling, power button light, full fan speed | `acpi_call` (`/proc/acpi/call`) |
-| Charge limit | The kernel's battery charge types, otherwise `acpi_call` |
+| Cooling, power button light, full fan speed               | `acpi_call` (`/proc/acpi/call`)                            |
+| Charge limit                                              | The kernel's battery charge types, otherwise `acpi_call`   |
 
 Legate shows each section only when its interface exists, so a missing requirement hides that section rather than breaking the plugin.
 
@@ -29,12 +29,12 @@ python3 legate-check.py
 
 Or check each requirement yourself:
 
-| Requirement | Command | Good result |
-|---|---|---|
-| Kernel driver | `ls /sys/bus/hid/drivers/hid-lenovo-go/` | An entry starting with `0003:17EF:61EB` |
-| Controller | `lsusb -d 17ef:61eb` | One line listing the Lenovo controller |
-| acpi_call | `ls /proc/acpi/call` | The path is printed, not "No such file or directory" |
-| Charge limit | `cat /sys/class/power_supply/BAT*/charge_types` | The list includes `Long_Life` (otherwise Legate uses `acpi_call`) |
+| Requirement   | Command                                         | Good result                                                       |
+| ------------- | ----------------------------------------------- | ----------------------------------------------------------------- |
+| Kernel driver | `ls /sys/bus/hid/drivers/hid-lenovo-go/`        | An entry starting with `0003:17EF:61EB`                           |
+| Controller    | `lsusb -d 17ef:61eb`                            | One line listing the Lenovo controller                            |
+| acpi_call     | `ls /proc/acpi/call`                            | The path is printed, not "No such file or directory"              |
+| Charge limit  | `cat /sys/class/power_supply/BAT*/charge_types` | The list includes `Long_Life` (otherwise Legate uses `acpi_call`) |
 
 If the **kernel driver** is missing, your kernel is too old or built without it; CachyOS kernels include it. If the **controller** is missing, attach both controllers and set them to XInput mode.
 
@@ -63,19 +63,19 @@ Legate runs its backend as root, because controller configuration, `/proc/acpi/c
 
 The panel is one scrolling list.
 
-| Section | Settings | Status on the test unit |
-|---|---|---|
-| **Back buttons** | Firmware mapping for Y1, Y2, Y3, M2, M3 and the controller's Windows/Linux mode. Hidden while InputPlumber runs, because Steam then gets the back buttons as paddles; remap them in Steam instead. | Mappings verified with the diagnostic CLI |
-| **Layout, triggers & sticks** | Legion Space's *Switch button layout* (View ↔ Legion L, Menu ↔ Legion R), trigger travel, stick dead zones and response curves. Optional *Read when panel opens*. | Layout swap verified; analog writes verified by readback |
-| **Lighting** | Effect, brightness, 15 colour presets and Custom (hue/saturation strip or hex code). *Restore brightness after sleep* puts back the brightness Steam's sleep fade leaves at 0. | Verified, including restore after sleep |
-| **Controller** | Rumble strength and style, alerts, touchpad, touch feedback, left and right gyro, *Sleep after* (5–60 min, both controllers). | Not yet verified on hardware |
-| **Power** | Limit charging to 80%, power button light, light while asleep. | Verified |
-| **Cooling** | Live CPU temperature and fan RPM, power profile, full fan speed, fan curve editor (Custom profile only), *Restore my curve at startup*. | Readout, full speed and curve editor verified; startup restore not yet verified |
-| **Virtual gamepad** | Optional software remapping through a virtual pad (collapsed by default). | Offline tests only |
+| Section                       | Settings                                                                                                                                                                                           | Status on the test unit                                                         |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| **Back buttons**              | Firmware mapping for Y1, Y2, Y3, M2, M3 and the controller's Windows/Linux mode. Hidden while InputPlumber runs, because Steam then gets the back buttons as paddles; remap them in Steam instead. | Mappings verified with the diagnostic CLI                                       |
+| **Layout, triggers & sticks** | Legion Space's _Switch button layout_ (View ↔ Legion L, Menu ↔ Legion R), trigger travel, stick dead zones and response curves. Optional _Read when panel opens_.                                  | Layout swap verified; analog writes verified by readback                        |
+| **Lighting**                  | Effect, brightness, 15 colour presets and Custom (hue/saturation strip or hex code). _Restore brightness after sleep_ puts back the brightness Steam's sleep fade leaves at 0.                     | Verified, including restore after sleep                                         |
+| **Controller**                | Rumble strength and style, alerts, touchpad, touch feedback, left and right gyro, _Sleep after_ (5–60 min, both controllers).                                                                      | Not yet verified on hardware                                                    |
+| **Power**                     | Limit charging to 80%, power button light, light while asleep.                                                                                                                                     | Verified                                                                        |
+| **Cooling**                   | Live CPU temperature and fan RPM, power profile, full fan speed, fan curve editor (Custom profile only), _Restore my curve at startup_.                                                            | Readout, full speed and curve editor verified; startup restore not yet verified |
+| **Virtual gamepad**           | Optional software remapping through a virtual pad (collapsed by default).                                                                                                                          | Offline tests only                                                              |
 
 ### Things to know
 
-- **The fan curve only applies in Lenovo's Custom profile.** When the system manages the profile (Steam's performance settings, power-profiles-daemon), Legate shows it read-only. The firmware reloads its default curve at every boot; turn on *Restore my curve at startup* to re-apply your last saved curve once Custom is active. See [FAN.md](FAN.md).
+- **The fan curve only applies in Lenovo's Custom profile.** When the system manages the profile (Steam's performance settings, power-profiles-daemon), Legate shows it read-only. The firmware reloads its default curve at every boot; turn on _Restore my curve at startup_ to re-apply your last saved curve once Custom is active. See [FAN.md](FAN.md).
 - **Right gyro is written directly to the controller.** The kernel driver's right-side gyro switch controls IMU bypass instead (a driver bug in Linux 7.3 and master), so Legate sends the controller's own command.
 - **Reading controller settings can pause input for about a second** when the kernel driver does not pass the reply through; Legate then claims the vendor interface briefly.
 - **Do not run another tool that writes the same settings** (Handheld Daemon's power or fan options, other lighting or mapping plugins). Two writers will undo each other.
@@ -100,17 +100,17 @@ If a section you expect is missing, run the [requirements check](#check-your-sys
 
 ### Repository layout
 
-| Path | Contents |
-|---|---|
-| `main.py`, `py_modules/` | Python backend (Decky RPCs, controller protocol, ACPI, power, virtual gamepad) |
-| `src/` | React frontend for the Quick Access panel |
-| `plugin.json`, `package.json`, `rollup.config.js` | Decky plugin manifest and build (Decky's Rollup preset) |
-| `tests/` | Python tests against simulated hardware and the compiled-bundle UI flow test |
-| `preview/` | Optional browser preview with a simulated backend |
-| `docs/` | Developer documentation |
-| `tools/` | `legate-check.py`, the read-only requirements check attached to each release |
-| `scripts/` | `changelog.mjs` (changelog step of a release) and `package.py` (install archive and release notes) |
-| `.github/workflows/` | CI and tag-triggered release |
+| Path                                              | Contents                                                                                           |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `main.py`, `py_modules/`                          | Python backend (Decky RPCs, controller protocol, ACPI, power, virtual gamepad)                     |
+| `src/`                                            | React frontend for the Quick Access panel                                                          |
+| `plugin.json`, `package.json`, `rollup.config.js` | Decky plugin manifest and build (Decky's Rollup preset)                                            |
+| `tests/`                                          | Python tests against simulated hardware and the compiled-bundle UI flow test                       |
+| `preview/`                                        | Optional browser preview with a simulated backend                                                  |
+| `docs/`                                           | Developer documentation                                                                            |
+| `tools/`                                          | `legate-check.py`, the read-only requirements check attached to each release                       |
+| `scripts/`                                        | `changelog.mjs` (changelog step of a release) and `package.py` (install archive and release notes) |
+| `.github/workflows/`                              | CI and tag-triggered release                                                                       |
 
 ### Build and test
 
@@ -128,7 +128,7 @@ pnpm exec tsc --noEmit && pnpm run build && node tests/test-ui.mjs && python3 -m
 python3 scripts/package.py
 ```
 
-`package.py` writes `build/Legate-VERSION.zip` (install with Decky's *Install Plugin from ZIP*) plus a SHA-256 file. It refuses to package a stale bundle.
+`package.py` writes `build/Legate-VERSION.zip` (install with Decky's _Install Plugin from ZIP_) plus a SHA-256 file. It refuses to package a stale bundle.
 
 `preview/` is an optional browser preview with a simulated backend; see `preview/build.mjs`. It is not a substitute for checking the real Decky panel.
 

@@ -5,7 +5,7 @@
 ## Requirements
 
 - Lenovo 83E1 (original Legion Go). Other models get no Cooling section.
-- `/proc/acpi/call` from the [acpi_call](https://github.com/nix-community/acpi_call) module, built in or loaded. The plugin installs nothing and makes no firmware calls at startup unless *Restore my curve at startup* is on. See [Requirements](README.md#requirements) for setting it up.
+- `/proc/acpi/call` from the [acpi_call](https://github.com/nix-community/acpi_call) module, built in or loaded. The plugin installs nothing and makes no firmware calls at startup unless _Restore my curve at startup_ is on. See [Requirements](README.md#requirements) for setting it up.
 
 Check from a terminal (read only):
 
@@ -17,10 +17,10 @@ The [requirements check](README.md#check-your-system) reports the model, BIOS, w
 
 ## Who owns the power profile
 
-| System | Profile control in Legate |
-|---|---|
+| System                                                                                                                                                             | Profile control in Legate                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kernel exposes a platform profile (`lenovo-wmi-gamezone` under `/sys/class/platform-profile/`; CachyOS and SteamOS with power-profiles-daemon and steamos-manager) | **Read only.** The panel shows the firmware's own mode (what the fan follows), refreshed every 2 s while Cooling is open, and notes when the kernel reports something else. Change it in Steam's Performance settings. Setting a TDP limit there usually puts the firmware in Custom. The plugin refuses to switch the profile itself so it never fights the system. |
-| No kernel profile | Dropdown under Cooling. Switching reads the profile back. It can change platform power limits, noise and battery draw. |
+| No kernel profile                                                                                                                                                  | Dropdown under Cooling. Switching reads the profile back. It can change platform power limits, noise and battery draw.                                                                                                                                                                                                                                               |
 
 ## Edit the curve
 
@@ -30,12 +30,12 @@ The editor mirrors Legion Space's fan page for the original Go. Everything below
 - There are nine editable points, labelled with CPU temperatures 45, 50, 55, 63, 69, 72, 75, 80 and 83 °C. The firmware's table indexes them 10–90, and the tenth entry repeats the ninth.
 - Each point offers only Legion Space's speeds:
 
-| Point | Choices (rpm) |
-|---|---|
+| Point         | Choices (rpm)    |
+| ------------- | ---------------- |
 | 45, 50, 55 °C | 3300, 3600, 4125 |
-| 63 °C | 4125, 4500 |
-| 69 °C | 4500, 5325 |
-| 72 °C | 5325, 5925, 6525 |
+| 63 °C         | 4125, 4500       |
+| 69 °C         | 4500, 5325       |
+| 72 °C         | 5325, 5925, 6525 |
 | 75, 80, 83 °C | 5925, 6525, 7500 |
 
 (Legion Space shows 4100, 5300 and 5900 rpm; the stored levels 55, 71 and 79 are ×75 here.)
@@ -61,12 +61,12 @@ Legion Space does the same from a different trigger. It keeps saved curves on di
 
 ## Method reference
 
-| Operation | Lenovo ACPI method | Data |
-|---|---|---|
-| Read profile | `\_SB.GZFD.WMAA 0x2D` | 1 Quiet, 2 Balanced, 3 Performance, 255 Custom |
-| Switch profile (only without a kernel profile) | `\_SB.GZFD.WMAA 0x2C` | One of the four values |
-| Read fan table | `\_SB.GZFD.WMAB 0x05` | 88 bytes: count 10, ten 32-bit levels (RPM ÷ 75), count 10, table indexes 10–100 |
-| Write fan table | `\_SB.GZFD.WMAB 0x06` | 52 bytes: `FF 01`, count 10, ten 16-bit levels, `01`, count 10, ten 16-bit indexes, `00` |
+| Operation                                      | Lenovo ACPI method    | Data                                                                                     |
+| ---------------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------- |
+| Read profile                                   | `\_SB.GZFD.WMAA 0x2D` | 1 Quiet, 2 Balanced, 3 Performance, 255 Custom                                           |
+| Switch profile (only without a kernel profile) | `\_SB.GZFD.WMAA 0x2C` | One of the four values                                                                   |
+| Read fan table                                 | `\_SB.GZFD.WMAB 0x05` | 88 bytes: count 10, ten 32-bit levels (RPM ÷ 75), count 10, table indexes 10–100         |
+| Write fan table                                | `\_SB.GZFD.WMAB 0x06` | 52 bytes: `FF 01`, count 10, ten 16-bit levels, `01`, count 10, ten 16-bit indexes, `00` |
 
 The header and separator bytes (`FF 01`, `01`) follow Legion Space's own `Fan_Set_Table` template. [Handheld Daemon](https://github.com/hhd-dev/adjustor/blob/master/src/adjustor/core/lenovo.py) sends `00 00` and `00` there, with the same layout otherwise. Its "minimum curve" 44, 48, 55, 60, 71, 79, 87, 87, 100, 100 is Legion Space's default template, not a firmware limit. Fan RPM, temperature, charge limit and the power light are documented in [docs/protocol.md](docs/protocol.md).
 

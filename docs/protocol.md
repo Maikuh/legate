@@ -21,31 +21,31 @@ Legate matches replies on bytes 1–4 and length, requires status `00` after a S
 
 ### Records
 
-| Setting | GET | SET | Body | Status |
-|---|---|---|---|---|
-| Trigger travel | `09 02` | `0a 02` | 2 bytes: start %, 100 − full % | GET verified; writes verified by readback |
-| Stick dead zone | `0b 02` | `0c 02` | 2 bytes: dead zone − 1, second byte preserved | GET verified |
-| Stick curve | `0b 03` | `0c 03` | `01 x1 y1 02 x2 y2` + 9 zero bytes | GET verified |
-| Button mapping (one source) | `11 0b` | `12 0b` | `01 source type t1 t2 t3 t4 t5` | Verified for the rear buttons |
-| Button table (one side) | `11 0a` | `12 0a` | paged rows, see below | Verified |
-| Button layout | `11 06` (device `00`) | `12 06` | 1 byte: `01` Standard, `02` Swapped | Verified |
-| Feature status | `03 sub` | `04 sub` | 1 byte, see below | Right gyro untested |
+| Setting                     | GET                   | SET      | Body                                          | Status                                    |
+| --------------------------- | --------------------- | -------- | --------------------------------------------- | ----------------------------------------- |
+| Trigger travel              | `09 02`               | `0a 02`  | 2 bytes: start %, 100 − full %                | GET verified; writes verified by readback |
+| Stick dead zone             | `0b 02`               | `0c 02`  | 2 bytes: dead zone − 1, second byte preserved | GET verified                              |
+| Stick curve                 | `0b 03`               | `0c 03`  | `01 x1 y1 02 x2 y2` + 9 zero bytes            | GET verified                              |
+| Button mapping (one source) | `11 0b`               | `12 0b`  | `01 source type t1 t2 t3 t4 t5`               | Verified for the rear buttons             |
+| Button table (one side)     | `11 0a`               | `12 0a`  | paged rows, see below                         | Verified                                  |
+| Button layout               | `11 06` (device `00`) | `12 06`  | 1 byte: `01` Standard, `02` Swapped           | Verified                                  |
+| Feature status              | `03 sub`              | `04 sub` | 1 byte, see below                             | Right gyro untested                       |
 
 Examples (prefixes, padded to 64 bytes):
 
-| Operation | Bytes |
-|---|---|
-| Left trigger, start 5 %, full at 80 % | `05 00 0a 02 03 05 14` |
-| Right stick dead zone 10 % | `05 00 0c 02 04 09 ff` |
-| Left stick curve (30,20) (80,75) | `05 00 0c 03 03 01 1e 14 02 50 4b` |
-| Read Y1 | `05 00 11 0b 03 01 1c` |
-| Y1 sends A | `05 00 12 0b 03 01 1c 01 12 00 00 00 00` |
-| Read left table | `05 00 11 0a 03 01` |
-| Clear Y1 | `05 00 12 0a 03 01 11 01 1c 01 00 00 00 00 00` |
-| Read button layout | `05 00 11 06 00` |
-| Swap button layout | `05 00 12 06 00 02` |
-| Read right gyro | `05 00 03 05 04` |
-| Right gyro off | `05 00 04 05 04 02` |
+| Operation                             | Bytes                                          |
+| ------------------------------------- | ---------------------------------------------- |
+| Left trigger, start 5 %, full at 80 % | `05 00 0a 02 03 05 14`                         |
+| Right stick dead zone 10 %            | `05 00 0c 02 04 09 ff`                         |
+| Left stick curve (30,20) (80,75)      | `05 00 0c 03 03 01 1e 14 02 50 4b`             |
+| Read Y1                               | `05 00 11 0b 03 01 1c`                         |
+| Y1 sends A                            | `05 00 12 0b 03 01 1c 01 12 00 00 00 00`       |
+| Read left table                       | `05 00 11 0a 03 01`                            |
+| Clear Y1                              | `05 00 12 0a 03 01 11 01 1c 01 00 00 00 00 00` |
+| Read button layout                    | `05 00 11 06 00`                               |
+| Swap button layout                    | `05 00 12 06 00 02`                            |
+| Read right gyro                       | `05 00 03 05 04`                               |
+| Right gyro off                        | `05 00 04 05 04 02`                            |
 
 Notes on the values:
 
@@ -61,13 +61,13 @@ Notes on the values:
 
 `03`/`04` with subcommand `sub` and a side, body `01` on / `02` off (from `LEGOKZHandle.dll` templates and `hid-lenovo-go`):
 
-| sub | Feature | Legate |
-|---|---|---|
-| `03` | IMU bypass: sensor reporting to Legion Space for calibration and live preview (`SetGyroSensorDataReport2SpaceEnable`) | Not exposed |
-| `04` | Gamepad data reporting to the OS (global) | Not exposed |
-| `05` | Gyro enable (per side) | Right gyro (left uses the driver) |
-| `06` | Temporary gyro enable | Not exposed |
-| `07` | Touchpad enable | Through the driver |
+| sub  | Feature                                                                                                               | Legate                            |
+| ---- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `03` | IMU bypass: sensor reporting to Legion Space for calibration and live preview (`SetGyroSensorDataReport2SpaceEnable`) | Not exposed                       |
+| `04` | Gamepad data reporting to the OS (global)                                                                             | Not exposed                       |
+| `05` | Gyro enable (per side)                                                                                                | Right gyro (left uses the driver) |
+| `06` | Temporary gyro enable                                                                                                 | Not exposed                       |
+| `07` | Touchpad enable                                                                                                       | Through the driver                |
 
 Other templates from the same table, all reached through the driver or not exposed: gyro as device `05 00 0e 02` (1 off, 2 left stick, 3 right stick, 4 mouse), rumble strength `05 00 06 02` (1–4 = off/low/medium/high), per-side vibration alerts `06 03`, per-side rumble mode `06 04` (1–5 = FPS, racing, standard, SPG, RPG), touch feedback `06 05` and strength `06 06`.
 
@@ -93,12 +93,12 @@ Called through `/proc/acpi/call` on LENOVO 83E1 only. Every write is followed by
 
 ### Profile and fan
 
-| Operation | Method | Data | Status |
-|---|---|---|---|
-| Read profile | `WMAA 0x2D` | 1 Quiet, 2 Balanced, 3 Performance, 255 Custom | Verified |
-| Switch profile | `WMAA 0x2C` | one of the above | Not used when the kernel owns the profile |
-| Read fan table | `WMAB 0x05` | 88 bytes: count 10, ten 32-bit levels, count 10, ten indexes 10–100 | Verified |
-| Write fan table | `WMAB 0x06` | 52 bytes: `FF 01`, count 10, ten 16-bit levels, `01`, count 10, ten 16-bit indexes, `00` | Verified |
+| Operation       | Method      | Data                                                                                     | Status                                    |
+| --------------- | ----------- | ---------------------------------------------------------------------------------------- | ----------------------------------------- |
+| Read profile    | `WMAA 0x2D` | 1 Quiet, 2 Balanced, 3 Performance, 255 Custom                                           | Verified                                  |
+| Switch profile  | `WMAA 0x2C` | one of the above                                                                         | Not used when the kernel owns the profile |
+| Read fan table  | `WMAB 0x05` | 88 bytes: count 10, ten 32-bit levels, count 10, ten indexes 10–100                      | Verified                                  |
+| Write fan table | `WMAB 0x06` | 52 bytes: `FF 01`, count 10, ten 16-bit levels, `01`, count 10, ten 16-bit indexes, `00` | Verified                                  |
 
 Fan level = RPM ÷ 75 (Legion Space `round(rpm / 75)`, divisor at `LegionSetting.dll` `0x1800bf158`). The model, the per-point choices and the write template are in [FAN.md](../FAN.md). Handheld Daemon writes the same layout with `00 00` / `00` separators. Legion Space replays its saved curve from its Performance page getter (`SettingPerformance::GetPerformanceAllInfo`, `LegionSetting.dll` `0x180071c60`, write at `0x180072010`) rather than at boot.
 
@@ -106,20 +106,20 @@ Fan level = RPM ÷ 75 (Legion Space `round(rpm / 75)`, divisor at `LegionSetting
 
 `WMAE 0 0x11 <feature>` reads, `WMAE 0 0x12 <feature><value>` writes (feature and value as 32-bit little-endian).
 
-| Feature | Meaning | Values | Legion Space call | Status |
-|---|---|---|---|---|
-| `0x03010001` | Charge limit (fallback when the kernel has no `charge_types`) | 0 / 1 | `WinSdk::SetPowerChargeLimit` | Untested; the test unit uses the kernel path |
-| `0x04020000` | Full fan speed | 0 / 1 | `WinSdk::FullSpeedFanEnable(Set)` | Verified |
-| `0x04030001` | Fan 1 RPM (read only) | RPM | `WinSdk::GetFanRPM` | Verified |
+| Feature      | Meaning                                                       | Values | Legion Space call                 | Status                                       |
+| ------------ | ------------------------------------------------------------- | ------ | --------------------------------- | -------------------------------------------- |
+| `0x03010001` | Charge limit (fallback when the kernel has no `charge_types`) | 0 / 1  | `WinSdk::SetPowerChargeLimit`     | Untested; the test unit uses the kernel path |
+| `0x04020000` | Full fan speed                                                | 0 / 1  | `WinSdk::FullSpeedFanEnable(Set)` | Verified                                     |
+| `0x04030001` | Fan 1 RPM (read only)                                         | RPM    | `WinSdk::GetFanRPM`               | Verified                                     |
 
 The kernel equivalents are battery `charge_types` = `Long_Life` (lenovo-wmi-other power-supply extension) and hwmon `lenovo_wmi_other` `fan1_input`. "80 %" is Legion Space's and Handheld Daemon's wording, not a measurement.
 
 ### Power-button light (`WMAF`)
 
-| BIOS | Read | Write |
-|---|---|---|
+| BIOS              | Read                                                                    | Write                                                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | N3CN32WW or later | `WMAF 0 0x01 0x04` (awake) / `0x24` (asleep); reply byte 1 is the level | `WMAF 0 0x02 b{id}{state}{level}`: awake id `04`, on = state `01` level `02`, off = `00 01`; asleep id `24`, on = `01 03`, off = `00 01` |
-| Older | `WMAF 0 0x01 0x03` (byte 0) | `WMAF 0 0x02 b03{01,00}00` |
+| Older             | `WMAF 0 0x01 0x03` (byte 0)                                             | `WMAF 0 0x02 b03{01,00}00`                                                                                                               |
 
 From `LegionSetting.dll` `SettingCustomize::SetPowerLampEffectState` (`setPowerLightEx(4, on, on?2:1)` and `setPowerLightEx(0x24, on, on?3:1)` when `BiosDriverIsG32Version`), otherwise `WinSdk::SetPowerLight`. Handheld Daemon uses the same ids and levels but sends state `00` and switches at BIOS 35; Legate follows Legion Space. Legion Space never sets the sleep light on its own: its single toggle writes both, and its getter makes the sleep light follow the main one, so running Legion Space on Windows undoes a different sleep setting. Both lights are verified on the test unit (BIOS N3CN40WW).
 

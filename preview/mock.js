@@ -1,7 +1,9 @@
 // Simulated backend. Mirrors main.py return shapes, including the mode reset a USB rebind can cause.
-const wait = ms => new Promise(r => setTimeout(r, ms));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const scenario = new URLSearchParams(location.search);
-const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(" ");
+const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(
+  " ",
+);
 let mode = scenario.get("mode") || "linux";
 const sys = {
   rumble_intensity: ["Rumble", "high", "off low medium high"],
@@ -12,17 +14,42 @@ const sys = {
   effect: ["Effect", "monocolor", "monocolor breathe chroma rainbow", true],
   speed: ["Speed", "40", "0 20 40 60 80 100", true],
   brightness: ["Brightness", "70", "0 10 20 30 40 50 60 70 80 90 100", true],
-  color: ["Color", "Ice", "Ice Blue Cyan Teal Mint Green Lime Yellow Amber Red Pink Magenta Violet Purple White Custom", true],
+  color: [
+    "Color",
+    "Ice",
+    "Ice Blue Cyan Teal Mint Green Lime Yellow Amber Red Pink Magenta Violet Purple White Custom",
+    true,
+  ],
   color_rgb: ["Custom color", "0 180 255", "", true],
   "left_handle/imu_enabled": ["Left gyro", "true", "false true"],
-  "right_gyro": ["Right gyro", "true", "false true"],
+  right_gyro: ["Right gyro", "true", "false true"],
   auto_sleep: ["Sleep after (minutes)", "10", "5 10 15 30 45 60"],
 };
-const rear = { "Map Y1": "Unassigned", "Map Y2": "Unassigned", "Map Y3": "Unassigned", "Map M2": "Unassigned", "Map M3": "Unassigned" };
-const analog = { "Left Trigger": [0, 100], "Right Trigger": [0, 100], "Left Dead zone": [1], "Right Dead zone": [1], "Button layout": ["Swapped"] };
-let charge = false, light = true;
-let profile = "Balanced", fan = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115], relay = "Stopped";
-const rec = (name, values) => ({ values, token: name + JSON.stringify(values), transport: "usb", rear: name in rear || undefined });
+const rear = {
+  "Map Y1": "Unassigned",
+  "Map Y2": "Unassigned",
+  "Map Y3": "Unassigned",
+  "Map M2": "Unassigned",
+  "Map M3": "Unassigned",
+};
+const analog = {
+  "Left Trigger": [0, 100],
+  "Right Trigger": [0, 100],
+  "Left Dead zone": [1],
+  "Right Dead zone": [1],
+  "Button layout": ["Swapped"],
+};
+let charge = false,
+  light = true;
+let profile = "Balanced",
+  fan = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+  relay = "Stopped";
+const rec = (name, values) => ({
+  values,
+  token: name + JSON.stringify(values),
+  transport: "usb",
+  rear: name in rear || undefined,
+});
 const panel = () => ({
   ...Object.fromEntries(Object.entries(rear).map(([k, v]) => [k, rec(k, [v])])),
   ...Object.fromEntries(Object.entries(analog).map(([k, v]) => [k, rec(k, v)])),
@@ -33,31 +60,96 @@ const api = {
   async settings() {
     await wait(150);
     return [
-      ...Object.entries(sys).map(([id, [label, value, opts, light]]) => ({ id, label, value, options: opts.split(" "), light: !!light })),
-      { id: "versions", label: "Firmware", value: "MCU 260422a · Left 260310a · Right 260310a", section: "Info", options: [] },
-      { id: "charge_limit", label: "Limit charging to 80%", value: String(charge), section: "Power", options: ["false", "true"] },
-      { id: "power_light", label: "Power button light", value: String(light), section: "Power", options: ["false", "true"] },
+      ...Object.entries(sys).map(([id, [label, value, opts, light]]) => ({
+        id,
+        label,
+        value,
+        options: opts.split(" "),
+        light: !!light,
+      })),
+      {
+        id: "versions",
+        label: "Firmware",
+        value: "MCU 260422a · Left 260310a · Right 260310a",
+        section: "Info",
+        options: [],
+      },
+      {
+        id: "charge_limit",
+        label: "Limit charging to 80%",
+        value: String(charge),
+        section: "Power",
+        options: ["false", "true"],
+      },
+      {
+        id: "power_light",
+        label: "Power button light",
+        value: String(light),
+        section: "Power",
+        options: ["false", "true"],
+      },
       { id: "sleep_light", label: "Light while asleep", value: "false", section: "Power", options: ["false", "true"] },
-      { id: "controller_os", label: "Controller OS mode", value: mode, section: "Controller", options: ["linux", "windows"] },
+      {
+        id: "controller_os",
+        label: "Controller OS mode",
+        value: mode,
+        section: "Controller",
+        options: ["linux", "windows"],
+      },
       { id: "firmware", label: "Controller firmware", value: "", section: "Firmware", options: [], actions: ACTIONS },
       { id: "full_speed", label: "Full fan speed", value: "false", section: "Cooling", options: ["false", "true"] },
-      { id: "fan", label: "Fan curve", value: scenario.has("noacpi") ? "Missing" : "Ready", section: "Cooling", options: ["Quiet", "Balanced", "Performance", "Custom"], platform: scenario.has("acpiprofile") ? null : "Custom" },
-      ...(scenario.has("noip") ? [] : [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }]),
+      {
+        id: "fan",
+        label: "Fan curve",
+        value: scenario.has("noacpi") ? "Missing" : "Ready",
+        section: "Cooling",
+        options: ["Quiet", "Balanced", "Performance", "Custom"],
+        platform: scenario.has("acpiprofile") ? null : "Custom",
+      },
+      ...(scenario.has("noip")
+        ? []
+        : [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }]),
       { id: "relay", label: "Virtual gamepad", value: relay, section: "Input", options: ["Start", "Stop", "Reset"] },
-      { id: "soft/Left dead zone", label: "Left dead zone", value: "0", section: "Analog", options: ["0", "2", "4", "6"] },
+      {
+        id: "soft/Left dead zone",
+        label: "Left dead zone",
+        value: "0",
+        section: "Analog",
+        options: ["0", "2", "4", "6"],
+      },
       { id: "soft/Map A", label: "Map A", value: "A", section: "Buttons", options: ["A", "B", "X", "Y", "Disabled"] },
     ];
   },
   async change(id, value) {
     await wait(id === "controller_os" ? 1800 : 200);
-    if (id === "controller_os") { mode = value; return ""; }
-    if (id === "charge_limit") { charge = value === "true"; return ""; }
-    if (id === "power_light") { light = value === "true"; return ""; }
-    if (id === "color") { sys.color[1] = value; return ""; }
-    if (id === "color_rgb") { sys.color_rgb[1] = value; sys.color[1] = "Custom"; return ""; }
-    if (id === "relay") { relay = value === "Start" ? "Active" : "Stopped"; return relay; }
+    if (id === "controller_os") {
+      mode = value;
+      return "";
+    }
+    if (id === "charge_limit") {
+      charge = value === "true";
+      return "";
+    }
+    if (id === "power_light") {
+      light = value === "true";
+      return "";
+    }
+    if (id === "color") {
+      sys.color[1] = value;
+      return "";
+    }
+    if (id === "color_rgb") {
+      sys.color_rgb[1] = value;
+      sys.color[1] = "Custom";
+      return "";
+    }
+    if (id === "relay") {
+      relay = value === "Start" ? "Active" : "Stopped";
+      return relay;
+    }
     if (id.startsWith("soft/")) return relay === "Active" ? "" : "Saved. Applies when the virtual gamepad starts.";
-    sys[id][1] = value; return "";
+    sys[id][1] = value;
+    return "";
   },
   async firmware_panel() {
     await wait(2500);
@@ -71,22 +163,54 @@ const api = {
     else analog[name] = values;
     return rec(name, name in rear ? [rear[name]] : values);
   },
-  async telemetry() { await wait(80); return { cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) }; },
-  async frontend_ready() { return []; },
-  async thermal(target) { await wait(300); if (target) profile = target; return profile; },
+  async telemetry() {
+    await wait(80);
+    return { cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) };
+  },
+  async frontend_ready() {
+    return [];
+  },
+  async thermal(target) {
+    await wait(300);
+    if (target) profile = target;
+    return profile;
+  },
   async cooling(points) {
     await wait(400);
     if (points) fan = points;
-    return { points: fan, original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115], rpm: 75, labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
-      choices: [[44, 48, 55], [44, 48, 55], [44, 48, 55], [55, 60], [60, 71], [71, 79, 87], [79, 87, 100], [79, 87, 100], [79, 87, 100]],
-      presets: { "Legion Space default": [44, 48, 55, 60, 71, 79, 87, 87, 100, 100], Quietest: [44, 44, 44, 55, 60, 71, 79, 79, 79, 79],
-        Maximum: [55, 55, 55, 60, 71, 87, 100, 100, 100, 100] } };
+    return {
+      points: fan,
+      original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+      rpm: 75,
+      labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
+      choices: [
+        [44, 48, 55],
+        [44, 48, 55],
+        [44, 48, 55],
+        [55, 60],
+        [60, 71],
+        [71, 79, 87],
+        [79, 87, 100],
+        [79, 87, 100],
+        [79, 87, 100],
+      ],
+      presets: {
+        "Legion Space default": [44, 48, 55, 60, 71, 79, 87, 87, 100, 100],
+        Quietest: [44, 44, 44, 55, 60, 71, 79, 79, 79, 79],
+        Maximum: [55, 55, 55, 60, 71, 87, 100, 100, 100, 100],
+      },
+    };
   },
 };
 window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = {
   connect: () => ({
-    _version: 3, callable: name => (...args) => api[name](...args),
-    addEventListener: (_, fn) => fn, removeEventListener: () => {},
+    _version: 3,
+    callable:
+      (name) =>
+      (...args) =>
+        api[name](...args),
+    addEventListener: (_, fn) => fn,
+    removeEventListener: () => {},
     toaster: { toast: ({ title, body }) => console.info(title, body) },
   }),
 };

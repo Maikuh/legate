@@ -41,15 +41,15 @@ sudo python3 py_modules/legion_usb.py --help
 
 Options that claim the controller's vendor interface briefly rebind the driver, which can reset the controller's OS mode.
 
-| Option | Effect |
-|---|---|
-| none, `--buttons`, `--raw-buttons`, `--watch-mode` | Interface inventory, sampled physical buttons, raw HID comparison, or a 90 s watch of the OS mode. No writes. |
-| `--probe`, `--probe --all`, `--probe --rb`, `--check-y1` | GETs over Direct USB. |
-| `--compare-windows`, `--restore-linux` | Switch the controller OS mode to compare button output; the second returns to Linux. No mapping writes. |
-| `--test-rear` | Assigns each rear button to A in turn, checks the physical output and restores each row. Asks for confirmation. |
-| `--test-rear-multi` | Assigns Y1 → A, Y2 → B, Y3 → X, M2 → Y, M3 → LB together, checks each, then restores all rows. Asks for confirmation. |
-| `--check-rear BACKUP` | GET-only comparison against the backup JSON a test run wrote. |
-| `--restore-rear BACKUP` | Recovery for an interrupted test run on the same device. Use only the command that run printed; it refuses unrelated changes. |
-| `--clear-y1` | Targeted recovery for a Y1 → A assignment on the original test firmware. |
+| Option                                                   | Effect                                                                                                                        |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| none, `--buttons`, `--raw-buttons`, `--watch-mode`       | Interface inventory, sampled physical buttons, raw HID comparison, or a 90 s watch of the OS mode. No writes.                 |
+| `--probe`, `--probe --all`, `--probe --rb`, `--check-y1` | GETs over Direct USB.                                                                                                         |
+| `--compare-windows`, `--restore-linux`                   | Switch the controller OS mode to compare button output; the second returns to Linux. No mapping writes.                       |
+| `--test-rear`                                            | Assigns each rear button to A in turn, checks the physical output and restores each row. Asks for confirmation.               |
+| `--test-rear-multi`                                      | Assigns Y1 → A, Y2 → B, Y3 → X, M2 → Y, M3 → LB together, checks each, then restores all rows. Asks for confirmation.         |
+| `--check-rear BACKUP`                                    | GET-only comparison against the backup JSON a test run wrote.                                                                 |
+| `--restore-rear BACKUP`                                  | Recovery for an interrupted test run on the same device. Use only the command that run printed; it refuses unrelated changes. |
+| `--clear-y1`                                             | Targeted recovery for a Y1 → A assignment on the original test firmware.                                                      |
 
 Test runs save a private JSON backup of all 30 mapping rows and the starting OS mode under `/var/tmp`. A backup records one run; never apply it to a later configuration.
