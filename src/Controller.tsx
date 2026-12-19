@@ -449,12 +449,13 @@ export function Controller({
   const { loaded, busy, records, firmwareNote } = useStore();
   const idle = !busy;
   const wanted = autoLoad?.value === "true";
+  const hasFirmware = !!firmware;
   useEffect(() => {
-    if (firmware && wanted && idle && !autoLoaded && !getState().loaded) {
+    if (hasFirmware && wanted && idle && !autoLoaded && !getState().loaded) {
       autoLoaded = true;
       void load();
     }
-  }, [!!firmware, wanted, idle]);
+  }, [hasFirmware, wanted, idle]);
   if (!firmware && !mode) return null;
   const autoLoadToggle = firmware && autoLoad && <AutoLoad row={autoLoad} busy={!!busy} />;
   const locked = !!busy;

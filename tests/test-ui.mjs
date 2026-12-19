@@ -218,12 +218,12 @@ const colorRow = () =>
   render().find((e) => e.type === "DropdownItem" && e.props.rgOptions.some((o) => o.data === "Ice"));
 const getDraft = () =>
   render()
-    .filter((e) => e.type === "DropdownItem" && / °C$/.test(e.props.label))
+    .filter((e) => e.type === "DropdownItem" && String(e.props.label).endsWith(" °C"))
     .map((e) => e.props.selectedOption)
     .concat(
       Number(
         render()
-          .find((e) => e.type === "Field" && /^Above/.test(e.props.description || ""))
+          .find((e) => e.type === "Field" && (e.props.description || "").startsWith("Above"))
           .props.description.match(/: (\d+) rpm/)[1],
       ) / 75,
     );
@@ -290,10 +290,11 @@ assert.equal(byLabel("Right gyro").type, "ToggleField");
 assert.equal(byLabel("Sleep after (minutes)").type, "DropdownItem", "uneven minute steps use a dropdown");
 assert.equal(byLabel("Firmware").props.description, "MCU 260422a · Left 260310a");
 assert.ok(!titles().includes("Info"), "version row is not a settings section");
-byLabel("Show power and fan settings") ??
+if (!byLabel("Show power and fan settings")) {
   render()
     .find((e) => e.props.children === "Show power and fan settings")
     .props.onClick();
+}
 await flush();
 assert.equal(byLabel("Power profile").type, "Field", "kernel-managed profile is read only");
 await byLabel("Full fan speed").props.onChange(true);
@@ -315,7 +316,7 @@ await render()
   .props.onClick();
 await flush();
 const curve = () => render().find((e) => e.type === "DropdownItem" && e.props.label === "Curve");
-const points = () => render().filter((e) => e.type === "DropdownItem" && / °C$/.test(e.props.label));
+const points = () => render().filter((e) => e.type === "DropdownItem" && String(e.props.label).endsWith(" °C"));
 assert.equal(curve().props.selectedOption, "Firmware default", "the firmware's own curve opens as-is");
 assert.equal(points().length, 9);
 assert.equal(points()[0].props.strDefaultLabel, "375 rpm", "levels are shown in rpm (x75)");
