@@ -91,6 +91,14 @@ _Restore brightness after sleep_ in 0.3.0 did not restore anything: in the wake 
 
 After an 18 h sleep with `f2b0696` (2026-12-19), the rings stayed at 0. Steam's fade ended at 17:37:37 and suspend entered at 17:37:38, but Legate logged `dimmed for sleep False`. The wake logger reported 66248 s asleep (CLOCK_BOOTTIME − CLOCK_MONOTONIC) against 66279 s of wall time, so CLOCK_MONOTONIC advanced about 31 s during the sleep, past the 15 s window Legate measured from the fade to the wake. The fix measures that window to the last poll before sleep. Not yet run on the handheld.
 
+A `bpftrace` probe on `led_set_brightness` and `hidraw_write` during a Game Mode → Desktop Mode → Game Mode round trip (2026-12-19) showed:
+
+- Each Steam start (a new `CLEDController` process for Desktop Mode, then again for Game Mode) faded the rings to 0, up to 21, to 0 again, and settled at 19. The rings then read `multi_intensity` `100 0 0` (red).
+- The only other writer was Legate. InputPlumber held both vendor hidraw nodes open but wrote nothing.
+- Steam's own lighting setting showed red with its slider at about half. The same red at 19 came back after every reboot.
+
+Inferred, not measured: the colour came from Steam's startup writes, since the probe records the brightness passed and not the colour; Steam maps its slider through a curve (about 0.5^2.4 × 100 = 19); the Desktop Mode client saved red over the earlier setting.
+
 The panel showed the brightness from before sleep until a change made it read again: it only read the controller when first opened.
 
 ## Known gaps

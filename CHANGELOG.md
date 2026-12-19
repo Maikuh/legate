@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Lighting controls sit behind _Change lighting in Legate_, off by default, with a note that Steam re-applies its own ring colour and brightness each time it starts. _Restore brightness after sleep_ stays available.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

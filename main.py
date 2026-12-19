@@ -316,7 +316,7 @@ def controller_mode():
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "fan_original": [], "fan_saved": [],
+PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
          "fan_custom": []}
 
 

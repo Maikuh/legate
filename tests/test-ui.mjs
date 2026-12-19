@@ -11,7 +11,8 @@ let mode = "linux",
   inputPlumber = false,
   autoLoad = false;
 let fanRestore = false,
-  effect = "monocolor";
+  effect = "monocolor",
+  lightControls;
 let fanCustom = [],
   fanPoints = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
   firmwareProfile = "Custom",
@@ -83,6 +84,18 @@ const api = {
       section: "Prefs",
       options: ["false", "true"],
     },
+    { id: "pref/ring_restore", label: "ring_restore", value: "true", section: "Prefs", options: ["false", "true"] },
+    ...(lightControls === undefined
+      ? []
+      : [
+          {
+            id: "pref/light_controls",
+            label: "light_controls",
+            value: String(lightControls),
+            section: "Prefs",
+            options: ["false", "true"],
+          },
+        ]),
     ...(inputPlumber
       ? [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }]
       : []),
@@ -92,6 +105,7 @@ const api = {
     if (id === "controller_os") mode = value;
     if (id === "pref/auto_load") autoLoad = value === "true";
     if (id === "pref/fan_restore") fanRestore = value === "true";
+    if (id === "pref/light_controls") lightControls = value === "true";
     return "";
   },
   thermal: () => firmwareProfile,
@@ -531,7 +545,17 @@ await button("Load controller settings").props.onClick();
 await flush();
 for (const key of REAR) assert.ok(!byLabel(key), key + " editor hidden");
 assert.ok(byLabel("Left trigger starts at"), "analog settings remain");
+// Steam re-applies its own lighting, so Legate's lighting controls stay behind a toggle until asked for.
+lightControls = false;
+await button("Refresh").props.onClick();
+await flush();
+assert.ok(!byLabel("Brightness"), "lighting controls hidden");
+assert.ok(byLabel("Restore brightness after sleep"), "restore stays available");
+byLabel("Change lighting in Legate").props.onChange(true);
+await flush();
+assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "pref/light_controls", "true"]);
+assert.ok(byLabel("Brightness"), "lighting controls shown");
 console.log(
-  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons",
+  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle",
 );
 process.exit(0); // the Cooling readout and Battery section keep polling while open

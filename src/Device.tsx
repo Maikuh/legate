@@ -305,6 +305,8 @@ export function Device({ rows }: { rows: Setting[] }) {
   const ringRestore = lighting.some((r) => r.id === "brightness")
     ? rows.find((r) => r.id === "pref/ring_restore")
     : undefined;
+  const lightControls = rows.find((r) => r.id === "pref/light_controls");
+  const showLighting = !lightControls || lightControls.value === "true";
   const controller = driver.filter((r) => !r.light);
   const power = rows.filter((r) => r.section === "Power");
   const legacy = rows.filter((r) => r.section === "Hardware" || r.id === "preset" || r.id === "layout");
@@ -312,13 +314,25 @@ export function Device({ rows }: { rows: Setting[] }) {
     <>
       {lighting.length > 0 && (
         <PanelSection title="Lighting">
-          {lighting.map((r) =>
-            r.id === "color" ? (
-              <Color key={r.id} row={r} rgb={rgb} busy={locked} />
-            ) : (
-              <Control key={r.id} row={r} busy={locked} />
-            ),
+          {lightControls && (
+            <PanelSectionRow>
+              <ToggleField
+                label="Change lighting in Legate"
+                checked={showLighting}
+                disabled={locked}
+                description="Steam applies its own ring colour and brightness each time it starts, so set your everyday lighting in Steam. Changes here last until Steam restarts."
+                onChange={(on) => changeSetting(lightControls.id, String(on))}
+              />
+            </PanelSectionRow>
           )}
+          {showLighting &&
+            lighting.map((r) =>
+              r.id === "color" ? (
+                <Color key={r.id} row={r} rgb={rgb} busy={locked} />
+              ) : (
+                <Control key={r.id} row={r} busy={locked} />
+              ),
+            )}
           {ringRestore && (
             <PanelSectionRow>
               <ToggleField
