@@ -8,21 +8,15 @@ import {
   TextField,
   ToggleField,
 } from "@decky/ui";
-import { Setting, changeSetting, getState, pretty, update, useStore } from "./store";
+import { Fragment } from "react";
+import { Message, Unavailable } from "./Message";
+import { Setting, changeSetting, pretty, slideSetting, update, useStore } from "./store";
 
 const isToggle = (r: Setting) => r.options.length === 2 && r.options.includes("true") && r.options.includes("false");
 const evenSteps = (r: Setting) => {
   const n = r.options.map(Number);
   return n.length > 3 && n.every((v, i) => Number.isInteger(v) && (i < 2 || v - n[i - 1] === n[1] - n[0]));
 };
-
-// Sliders emit every step while held; write only the value the user settles on.
-let timer: ReturnType<typeof setTimeout> | undefined;
-function slide(row: Setting, value: number) {
-  update({ rows: getState().rows.map((r) => (r.id === row.id ? { ...r, value: String(value) } : r)) });
-  clearTimeout(timer);
-  timer = setTimeout(() => void changeSetting(row.id, String(value)), 400);
-}
 
 export function hsvToRgb(h: number, s: number) {
   const f = (n: number) => {
@@ -119,7 +113,10 @@ function Swatch({ rgb }: { rgb: number[] }) {
 }
 
 function Color({ row, rgb, busy }: { row: Setting; rgb?: Setting; busy: boolean }) {
-  const { customColor, hueSat, colorInput, hexDraft } = useStore();
+  const customColor = useStore((s) => s.customColor);
+  const hueSat = useStore((s) => s.hueSat);
+  const colorInput = useStore((s) => s.colorInput);
+  const hexDraft = useStore((s) => s.hexDraft);
   const custom = customColor || row.value === "Custom";
   const current = (rgb?.value || "0 0 0").split(" ").map(Number);
   const [hue, sat] = hueSat || rgbToHueSat(current);
@@ -201,6 +198,8 @@ function Color({ row, rgb, busy }: { row: Setting; rgb?: Setting; busy: boolean 
           )}
         </>
       )}
+      <Message id="color" />
+      <Message id="color_rgb" />
     </>
   );
 }
@@ -233,7 +232,7 @@ function Control({ row, busy }: { row: Setting; busy: boolean }) {
           step={n[1] - n[0]}
           showValue
           disabled={busy}
-          onChange={(v) => slide(row, v)}
+          onChange={(v) => slideSetting(row.id, String(v))}
         />
       </PanelSectionRow>
     );
@@ -256,7 +255,7 @@ function Control({ row, busy }: { row: Setting; busy: boolean }) {
 
 /** Legacy 6182 writes cannot be read back, so each one needs a second press. */
 function SendOnly({ row, busy }: { row: Setting; busy: boolean }) {
-  const { pending } = useStore();
+  const pending = useStore((s) => s.pending);
   const staged = pending?.id === row.id ? pending.value : "";
   return (
     <>
@@ -296,7 +295,7 @@ function SendOnly({ row, busy }: { row: Setting; busy: boolean }) {
 }
 
 export function Device({ rows }: { rows: Setting[] }) {
-  const { busy } = useStore();
+  const busy = useStore((s) => s.busy);
   // Firmware and mode calls can rebind the HID driver, so its sysfs controls vanish meanwhile.
   const locked = !!busy;
   const driver = rows.filter((r) => !r.section && r.id !== "preset" && r.id !== "layout");
@@ -328,12 +327,16 @@ export function Device({ rows }: { rows: Setting[] }) {
               />
             </PanelSectionRow>
           )}
+          <Message id="pref/light_controls" />
           {showLighting &&
             lighting.map((r) =>
               r.id === "color" ? (
                 <Color key={r.id} row={r} rgb={rgb} busy={locked} />
               ) : (
-                <Control key={r.id} row={r} busy={locked} />
+                <Fragment key={r.id}>
+                  <Control row={r} busy={locked} />
+                  <Message id={r.id} />
+                </Fragment>
               ),
             )}
           {ringRestore && (
@@ -347,32 +350,43 @@ export function Device({ rows }: { rows: Setting[] }) {
               />
             </PanelSectionRow>
           )}
+          <Message id="pref/ring_restore" />
         </PanelSection>
       )}
       {controller.length > 0 && (
         <PanelSection title="Controller">
           {controller.map((r) => (
-            <Control key={r.id} row={r} busy={locked} />
+            <Fragment key={r.id}>
+              <Control row={r} busy={locked} />
+              <Message id={r.id} />
+            </Fragment>
           ))}
         </PanelSection>
       )}
       {power.length > 0 && (
         <PanelSection title="Power">
-          {power.map((r) => (
-            <PanelSectionRow key={r.id}>
-              <ToggleField
-                label={r.label}
-                checked={r.value === "true"}
-                disabled={locked}
-                description={
-                  r.id === "charge_limit"
-                    ? "Lenovo battery care mode. Helps battery life when often plugged in."
-                    : undefined
-                }
-                onChange={(on) => changeSetting(r.id, String(on))}
-              />
-            </PanelSectionRow>
-          ))}
+          {power.map((r) =>
+            r.unavailable ? (
+              <Unavailable key={r.id} label={r.label} />
+            ) : (
+              <Fragment key={r.id}>
+                <PanelSectionRow>
+                  <ToggleField
+                    label={r.label}
+                    checked={r.value === "true"}
+                    disabled={locked}
+                    description={
+                      r.id === "charge_limit"
+                        ? "Lenovo battery care mode. Helps battery life when often plugged in."
+                        : undefined
+                    }
+                    onChange={(on) => changeSetting(r.id, String(on))}
+                  />
+                </PanelSectionRow>
+                <Message id={r.id} />
+              </Fragment>
+            ),
+          )}
         </PanelSection>
       )}
       {legacy.length > 0 && (
@@ -381,7 +395,10 @@ export function Device({ rows }: { rows: Setting[] }) {
             <Field description="This controller cannot report its settings. Note yours before sending changes." />
           </PanelSectionRow>
           {legacy.map((r) => (
-            <SendOnly key={r.id} row={r} busy={locked} />
+            <Fragment key={r.id}>
+              <SendOnly row={r} busy={locked} />
+              <Message id={r.id} />
+            </Fragment>
           ))}
         </PanelSection>
       )}

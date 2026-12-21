@@ -71,6 +71,7 @@ COLORS = {"Ice": "0 180 255", "Blue": "0 60 255", "Cyan": "0 255 255", "Teal": "
           "Amber": "255 95 0", "Red": "255 0 0", "Pink": "255 60 150", "Magenta": "255 0 255",
           "Violet": "155 50 255", "Purple": "90 0 255", "White": "255 255 255"}
 CUSTOM = "Custom"
+COLOR_KEYS = {"color", "color_rgb"}
 LOCK = asyncio.Lock()
 
 
@@ -129,10 +130,16 @@ def legacy():
     return matches[0] if len(matches) == 1 else None
 
 
-def controls():
+def controls(only=None):
+    """Driver settings by key. Reading one can make the driver query the controller, so `only` limits it."""
+    def wanted(*keys):
+        return only is None or any(key in only for key in keys)
+
     rows = {}
     for base, fields in discover():
         for key, (label, choices) in fields.items():
+            if not wanted(key):
+                continue
             path = base / key
             try:
                 current = path.read_text().strip()
@@ -147,7 +154,7 @@ def controls():
                     rows[key] = (path, label, current, options)
             except OSError:
                 continue
-        if fields is FIELDS and "auto_sleep" not in rows:
+        if fields is FIELDS and "auto_sleep" not in rows and wanted("auto_sleep"):
             try:
                 path = base / "left_handle/auto_sleep_time"
                 current = path.read_text().strip()
@@ -156,7 +163,7 @@ def controls():
                 rows["auto_sleep"] = (path, "Sleep after (minutes)", current, options)
             except OSError:
                 pass
-        if fields is LIGHT:
+        if fields is LIGHT and wanted(*COLOR_KEYS):
             try:
                 if (base / "multi_index").read_text().split() == ["red","green","blue"]:
                     path = base / "multi_intensity"
@@ -206,7 +213,8 @@ def reports(key, value):
 def write(key, value):
     if not isinstance(key,str) or not isinstance(value,str):
         raise ValueError("Expected setting and value")
-    rows = controls()
+    # Legacy presets are refused when the driver offers lighting itself.
+    rows = controls({key, "effect"} if key=="preset" else {key})
     if key in rows:
         path, _, _, options = rows[key]
         if key == "color_rgb":
@@ -271,15 +279,23 @@ def right_gyro():
         return None
 
 
+def driver_rows(only=None):
+    return [dict(id=k,label=l,value=v,options=o,light=k in LIGHT or k in COLOR_KEYS)
+            for k,(_,l,v,o) in controls(only).items()]
+
+
+def gyro_rows():
+    right = right_gyro()
+    return [dict(id="right_gyro",label="Right gyro",value=right,options=["false","true"],light=False)] if right else []
+
+
 def snapshot():
-    rows = controls()
     result = []
-    for k,(_,l,v,o) in rows.items():
-        result.append(dict(id=k,label=l,value=v,options=o,light=k in LIGHT or k.startswith("color")))
-        if k=="left_handle/imu_enabled":
-            right = right_gyro()
-            if right:
-                result.append(dict(id="right_gyro",label="Right gyro",value=right,options=["false","true"],light=False))
+    rows = driver_rows()
+    for row in rows:
+        result.append(row)
+        if row["id"]=="left_handle/imu_enabled":
+            result.extend(gyro_rows())
     info = versions()
     if info:
         result.append(dict(id="versions",label="Firmware",value=info,options=[],section="Info"))
@@ -288,7 +304,7 @@ def snapshot():
                       for k,v in NATIVE.items())
         result.append(dict(id="layout",label="Legion ↔ Menu/View",value="",
                            options=["Standard","Swapped"],light=False))
-        if "effect" not in rows:
+        if "effect" not in {row["id"] for row in rows}:
             result.append(dict(id="preset",label="Overwrite lighting profile 3",
                                value="", options=["Off","Ice","Pulse","Chroma","Rainbow"],light=True))
     return result
@@ -661,9 +677,74 @@ async def ring_loop():
                   lambda: asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL))
 
 
-def extra():
-    rows = [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
+def pref_rows():
+    return [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
             for k, v in read_prefs().items() if type(v) is bool]
+
+
+SWITCHES = {
+    "charge_limit": ("Limit charging to 80%", "Power", lambda s: power.charge_limit(s)),
+    "power_light": ("Power button light", "Power", lambda s: power.power_light(s)),
+    "sleep_light": ("Light while asleep", "Power", lambda s: power.power_light(s, sleep=True)),
+    "full_speed": ("Full fan speed", "Cooling", lambda s: power.full_speed(s)),
+}
+
+
+def switch_rows(*keys):
+    """Firmware switches. One without an interface has no row; one that cannot be read right now is marked."""
+    rows = []
+    for key in keys:
+        label, section, read = SWITCHES[key]
+        row = dict(id=key, label=label, value="", section=section, options=["false", "true"])
+        try:
+            value = read(SYS)
+        except (OSError, ValueError) as exc:
+            LOG.warning("%s unavailable: %s", label, exc)
+            rows.append(dict(row, unavailable=True))
+        else:
+            if value is not None:
+                rows.append(dict(row, value=str(value).lower()))
+    return rows
+
+
+def boost_rows():
+    if not boost.supported(SYS):
+        return []
+    labels = {"boost_slow": "Slow boost (SPPT)", "boost_fast": "Fast boost (FPPT)"}
+    return [dict(id=key,label=label,value=str(offset),section="Boost",options=[str(c) for c in boost.CHOICES])
+            for (key, label), offset in zip(labels.items(), boost_offsets())]
+
+
+def rows_after(key):
+    """The rows a change to `key` can affect, or None when everything has to be read again."""
+    if key.startswith("pref/"):
+        rows = pref_rows()
+    elif key in SWITCHES:
+        rows = switch_rows(key)
+    elif key in ("boost_slow", "boost_fast"):
+        rows = boost_rows()
+    elif key == "right_gyro":
+        rows = gyro_rows()
+    elif key in COLOR_KEYS:
+        rows = driver_rows(COLOR_KEYS)
+    elif key in ("brightness", "speed", "auto_sleep") or key in FIELDS:
+        rows = driver_rows({key})
+    elif key in LIGHT:
+        rows = driver_rows({*LIGHT, *COLOR_KEYS})
+    elif key == "fan_original":
+        return []
+    else:
+        return None
+    return rows or None
+
+
+def change_setting(key, value):
+    message = update(key, value)
+    return dict(message=message, rows=rows_after(key))
+
+
+def extra():
+    rows = pref_rows()
     manager = input_manager()
     if manager:
         rows.append(dict(id="input_manager", label="Input manager", value=manager,
@@ -678,31 +759,13 @@ def extra():
     if native.device(SYS):
         rows.append(dict(id="firmware",label="Controller firmware",value="",section="Firmware",
                          options=list(native.plugin_fields(ACTIONS)),actions=list(ACTIONS)))
-    for key, label, read in (("charge_limit", "Limit charging to 80%", power.charge_limit),
-                             ("power_light", "Power button light", power.power_light),
-                             ("sleep_light", "Light while asleep", lambda s: power.power_light(s, sleep=True))):
-        try:
-            value = read(SYS)
-        except (OSError, ValueError):
-            value = None
-        if value is not None:
-            rows.append(dict(id=key, label=label, value=str(value).lower(), section="Power",
-                             options=["false", "true"]))
+    rows.extend(switch_rows("charge_limit", "power_light", "sleep_light"))
     if fan.supported(SYS):
-        try:
-            maximum = power.full_speed(SYS)
-        except (OSError, ValueError):
-            maximum = None
-        if maximum is not None:
-            rows.append(dict(id="full_speed",label="Full fan speed",value=str(maximum).lower(),
-                             section="Cooling",options=["false","true"]))
+        rows.extend(switch_rows("full_speed"))
         rows.append(dict(id="fan",label="Fan curve",value="Ready" if fan.available(SYS) else "Missing",
                          section="Cooling",options=list(fan.MODES.values()),
                          platform=kernel_profile()))
-    if boost.supported(SYS):
-        for key, label, offset in zip(("boost_slow", "boost_fast"), ("Slow boost (SPPT)", "Fast boost (FPPT)"), boost_offsets()):
-            rows.append(dict(id=key,label=label,value=str(offset),section="Boost",
-                             options=[str(c) for c in boost.CHOICES]))
+    rows.extend(boost_rows())
     node = pad.source(SYS)
     if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped" or RELAY.error:
         rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,error=RELAY.error,
@@ -730,6 +793,11 @@ def update(key,value):
         write_pref(key[5:], value=="true")
         if key=="pref/fan_restore":
             RESTORE.update(restored=False, blocked=False, note="")
+        return ""
+    if key=="fan_original":
+        if value!="forget":
+            raise ValueError("Unknown fan curve action")
+        write_pref("fan_original", [])
         return ""
     if key in ("boost_slow","boost_fast"):
         if value not in map(str, boost.CHOICES) or not boost.supported(SYS):
@@ -1090,7 +1158,7 @@ class Plugin:
     async def change(self, key, value):
         async with LOCK:
             try:
-                return await asyncio.to_thread(update, key, value)
+                return await asyncio.to_thread(change_setting, key, value)
             finally:
                 if key in ("boost_slow", "boost_fast"):
                     BOOST_WAKE.set()

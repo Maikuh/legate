@@ -1,5 +1,6 @@
 import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
-import { useEffect } from "react";
+import { Fragment, useEffect } from "react";
+import { Message, Unavailable } from "./Message";
 import { Setting, changeSetting, errorText, getState, rpc, run, update, useStore } from "./store";
 
 async function readProfile() {
@@ -56,15 +57,22 @@ export function setPoint(draft: number[], choices: number[][], index: number, va
   return [...next, next[8]];
 }
 
+const forgetDefault = () =>
+  run("fan", async () => {
+    await changeSetting("fan_original", "forget");
+    if (!getState().messages.fan_original) update({ fan: undefined });
+  });
+
 function FanCurve({ busy }: { busy: boolean }) {
-  const { fan, fanDraft } = useStore();
+  const fan = useStore((s) => s.fan);
+  const fanDraft = useStore((s) => s.fanDraft);
   if (!fan) return null;
   // Firmware levels read as percent: 100 is Legion Space's top speed, the firmware's own table reaches 115.
   const speed = (level: number) => `${level}% · ${level * fan.rpm} rpm`;
   const presets: Record<string, number[]> = {
     ...fan.presets,
     ...(fan.custom.length ? { "My curve": fan.custom } : {}),
-    "Firmware default": fan.original,
+    ...(fan.original.length ? { "Firmware default": fan.original } : {}),
   };
   const preset = Object.keys(presets).find((k) => same(presets[k], fanDraft));
   const dirty = !same(fanDraft, fan.points);
@@ -106,7 +114,11 @@ function FanCurve({ busy }: { busy: boolean }) {
       ))}
       <PanelSectionRow>
         <Field
-          description={`Above ${fan.labels[8]} °C: ${speed(fanDraft[9])}. Speeds and temperatures follow Legion Space, where 100% is its top speed. My curve is your last saved edit; Firmware default is the curve this handheld had before any change.`}
+          description={`Above ${fan.labels[8]} °C: ${speed(fanDraft[9])}. Speeds and temperatures follow Legion Space, where 100% is its top speed. My curve is your last saved edit. ${
+            fan.original.length
+              ? "Firmware default is the first curve Legate read that was not one of Legion Space's."
+              : "Legate has not seen the firmware's own curve yet: turn off Restore my curve at startup, reboot and open this editor again."
+          }`}
         />
       </PanelSectionRow>
       {dirty ? (
@@ -123,12 +135,27 @@ function FanCurve({ busy }: { busy: boolean }) {
           </PanelSectionRow>
         </>
       ) : (
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={busy} onClick={() => update({ fan: undefined })}>
-            Done
-          </ButtonItem>
-        </PanelSectionRow>
+        <>
+          <PanelSectionRow>
+            <ButtonItem layout="below" disabled={busy} onClick={() => update({ fan: undefined })}>
+              Done
+            </ButtonItem>
+          </PanelSectionRow>
+          {fan.original.length > 0 && (
+            <PanelSectionRow>
+              <ButtonItem
+                layout="below"
+                disabled={busy}
+                description="Only if another fan tool had set that curve. Legate records it again the next time you open the editor, so reboot first."
+                onClick={forgetDefault}
+              >
+                Forget firmware default
+              </ButtonItem>
+            </PanelSectionRow>
+          )}
+        </>
       )}
+      <Message id="fan_original" />
     </>
   );
 }
@@ -164,7 +191,7 @@ function useTelemetry(active: boolean) {
 }
 
 function Readout() {
-  const { telemetry } = useStore();
+  const telemetry = useStore((s) => s.telemetry);
   const parts = [
     telemetry.cpu !== undefined && `CPU ${telemetry.cpu} °C`,
     telemetry.fan !== undefined && `Fan ${telemetry.fan} rpm`,
@@ -178,25 +205,29 @@ function Readout() {
 
 function FullSpeed({ row, busy }: { row?: Setting; busy: boolean }) {
   if (!row) return null;
+  if (row.unavailable) return <Unavailable label={row.label} />;
   return (
-    <PanelSectionRow>
-      <ToggleField
-        label="Full fan speed"
-        checked={row.value === "true"}
-        disabled={busy}
-        description={
-          row.value === "true"
-            ? "The fan runs at maximum. Turn off to return to the profile and curve."
-            : "Runs the fan at maximum, like Legion Space's Full speed mode."
-        }
-        onChange={(on) => changeSetting(row.id, String(on))}
-      />
-    </PanelSectionRow>
+    <>
+      <PanelSectionRow>
+        <ToggleField
+          label="Full fan speed"
+          checked={row.value === "true"}
+          disabled={busy}
+          description={
+            row.value === "true"
+              ? "The fan runs at maximum. Turn off to return to the profile and curve."
+              : "Runs the fan at maximum, like Legion Space's Full speed mode."
+          }
+          onChange={(on) => changeSetting(row.id, String(on))}
+        />
+      </PanelSectionRow>
+      <Message id={row.id} />
+    </>
   );
 }
 
 function Restore({ row, busy }: { row?: Setting; busy: boolean }) {
-  const { telemetry } = useStore();
+  const note = useStore((s) => s.telemetry.restore);
   if (!row) return null;
   const on = row.value === "true";
   return (
@@ -214,11 +245,12 @@ function Restore({ row, busy }: { row?: Setting; busy: boolean }) {
           onChange={(value) => changeSetting(row.id, String(value))}
         />
       </PanelSectionRow>
-      {on && telemetry.restore && (
+      {on && note && (
         <PanelSectionRow>
-          <Field description={telemetry.restore} />
+          <Field description={note} />
         </PanelSectionRow>
       )}
+      <Message id={row.id} />
     </>
   );
 }
@@ -229,28 +261,31 @@ const BOOST_HELP: Record<string, string> = {
 };
 
 function Boost({ slow, fast, busy }: { slow?: Setting; fast?: Setting; busy: boolean }) {
-  const { telemetry } = useStore();
+  const note = useStore((s) => s.telemetry.boost);
   const rows = [slow, fast].filter((r): r is Setting => !!r);
   if (!rows.length) return null;
   return (
     <>
       {rows.map((row) => (
-        <PanelSectionRow key={row.id}>
-          <DropdownItem
-            label={row.label}
-            disabled={busy}
-            description={BOOST_HELP[row.id]}
-            selectedOption={row.value}
-            rgOptions={row.options.map((data) => ({ data, label: data === "0" ? "Off" : `TDP + ${data} W` }))}
-            onChange={({ data }) => {
-              if (data !== row.value) void changeSetting(row.id, data);
-            }}
-          />
-        </PanelSectionRow>
+        <Fragment key={row.id}>
+          <PanelSectionRow>
+            <DropdownItem
+              label={row.label}
+              disabled={busy}
+              description={BOOST_HELP[row.id]}
+              selectedOption={row.value}
+              rgOptions={row.options.map((data) => ({ data, label: data === "0" ? "Off" : `TDP + ${data} W` }))}
+              onChange={({ data }) => {
+                if (data !== row.value) void changeSetting(row.id, data);
+              }}
+            />
+          </PanelSectionRow>
+          <Message id={row.id} />
+        </Fragment>
       ))}
-      {telemetry.boost && (
+      {note && (
         <PanelSectionRow>
-          <Field description={telemetry.boost} />
+          <Field description={note} />
         </PanelSectionRow>
       )}
     </>
@@ -273,7 +308,12 @@ export function Cooling({
   slowBoost?: Setting;
   fastBoost?: Setting;
 }) {
-  const { busy, coolingOpen, profile, fan, coolingNote, telemetry } = useStore();
+  const busy = useStore((s) => s.busy);
+  const coolingOpen = useStore((s) => s.coolingOpen);
+  const profile = useStore((s) => s.profile);
+  const fan = useStore((s) => s.fan);
+  const coolingNote = useStore((s) => s.coolingNote);
+  const kernelNow = useStore((s) => s.telemetry.kernel);
   useTelemetry(!!row && coolingOpen);
   if (!row) return null;
   const locked = !!busy;
@@ -294,6 +334,13 @@ export function Cooling({
       </PanelSection>
     );
   }
+  const hide = (
+    <PanelSectionRow>
+      <ButtonItem layout="below" onClick={() => update({ coolingOpen: false })}>
+        Hide power and fan settings
+      </ButtonItem>
+    </PanelSectionRow>
+  );
   if (row.value === "Missing") {
     return (
       <PanelSection title="Cooling">
@@ -302,14 +349,15 @@ export function Cooling({
         <PanelSectionRow>
           <Field description="Fan controls need the acpi_call kernel module (/proc/acpi/call). See FAN.md. No BIOS change required." />
         </PanelSectionRow>
+        {hide}
       </PanelSection>
     );
   }
   if (managed) {
     // The firmware's mode drives the fan; the kernel value is only a fallback until it is read.
     const live = profile || managed;
-    const kernel = telemetry.kernel || managed;
-    const differs = !!profile && !!telemetry.kernel && profile !== telemetry.kernel;
+    const kernel = kernelNow || managed;
+    const differs = !!profile && !!kernelNow && profile !== kernelNow;
     const hint = live === "Custom" ? "" : "Fan curves only apply in Custom. Switch the profile to Custom to edit one. ";
     return (
       <PanelSection title="Cooling">
@@ -342,6 +390,7 @@ export function Cooling({
             <Field description={coolingNote} />
           </PanelSectionRow>
         )}
+        {hide}
       </PanelSection>
     );
   }
@@ -385,6 +434,7 @@ export function Cooling({
           <Field description={coolingNote} />
         </PanelSectionRow>
       )}
+      {hide}
     </PanelSection>
   );
 }

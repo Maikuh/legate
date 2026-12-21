@@ -8,16 +8,30 @@ import { Controller } from "./Controller";
 import { Cooling } from "./Cooling";
 import { Device } from "./Device";
 import { Virtual } from "./Virtual";
-import { getState, isStale, refreshSettings, rpc, run, useStore } from "./store";
+import { getState, isStale, refreshSettings, rpc, run, update, useStore } from "./store";
+
+const refresh = () => {
+  update({ messages: {} });
+  return run("refresh", () => refreshSettings());
+};
 
 function Panel() {
-  const { rows, busy, note } = useStore();
+  const rows = useStore((s) => s.rows);
+  const busy = useStore((s) => s.busy);
+  const note = useStore((s) => s.note) || (!rows.length && busy === "refresh" ? "Reading settings…" : "");
   useEffect(() => {
     if (!getState().rows.length || isStale()) void run("refresh", () => refreshSettings());
   }, []);
   const find = (id: string) => rows.find((r) => r.id === id);
   return (
     <>
+      {note && (
+        <PanelSection>
+          <PanelSectionRow>
+            <Field description={note} />
+          </PanelSectionRow>
+        </PanelSection>
+      )}
       <Controller
         firmware={find("firmware")}
         mode={find("controller_os")}
@@ -35,18 +49,13 @@ function Panel() {
       />
       <Virtual rows={rows} />
       <PanelSection>
-        {note && (
-          <PanelSectionRow>
-            <Field description={note} />
-          </PanelSectionRow>
-        )}
         {find("versions") && (
           <PanelSectionRow>
             <Field label="Firmware" description={find("versions")!.value} />
           </PanelSectionRow>
         )}
         <PanelSectionRow>
-          <ButtonItem layout="below" disabled={!!busy} onClick={() => run("refresh", () => refreshSettings())}>
+          <ButtonItem layout="below" disabled={!!busy} onClick={refresh}>
             {busy === "refresh" ? "Refreshing…" : "Refresh"}
           </ButtonItem>
         </PanelSectionRow>

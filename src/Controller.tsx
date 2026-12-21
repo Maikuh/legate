@@ -1,5 +1,6 @@
 import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { useEffect, type ReactElement } from "react";
+import { Message } from "./Message";
 import {
   FirmwareRecord,
   Setting,
@@ -235,7 +236,9 @@ function Slider({
 }
 
 function Analog({ busy }: { busy: boolean }) {
-  const { records, drafts, original } = useStore();
+  const records = useStore((s) => s.records);
+  const drafts = useStore((s) => s.drafts);
+  const original = useStore((s) => s.original);
   const num = (name: string) => (drafts[name] || []).map(Number);
   const rows: ReactElement[] = [];
   for (const side of ["Left", "Right"]) {
@@ -439,6 +442,7 @@ function AutoLoad({ row, busy }: { row: Setting; busy: boolean }) {
           onChange={(on) => changeSetting(row.id, String(on))}
         />
       </PanelSectionRow>
+      <Message id={row.id} />
     </PanelSection>
   );
 }
@@ -454,7 +458,10 @@ export function Controller({
   manager?: Setting;
   autoLoad?: Setting;
 }) {
-  const { loaded, busy, records, firmwareNote } = useStore();
+  const loaded = useStore((s) => s.loaded);
+  const busy = useStore((s) => s.busy);
+  const records = useStore((s) => s.records);
+  const firmwareNote = useStore((s) => s.firmwareNote);
   const idle = !busy;
   const wanted = autoLoad?.value === "true";
   const hasFirmware = !!firmware;
@@ -501,6 +508,7 @@ export function Controller({
     <>
       <PanelSection title="Back buttons">
         {mode && <ModeToggle row={mode} busy={locked} />}
+        <Message id="controller_os" />
         {firmware &&
           loaded &&
           REAR.map((key) => (

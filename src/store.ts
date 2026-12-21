@@ -11,7 +11,9 @@ export type Setting = {
   actions?: string[];
   platform?: string | null;
   error?: string;
+  unavailable?: boolean;
 };
+type Change = { message: string; rows: Setting[] | null };
 export type Values = (string | number)[];
 export type FirmwareRecord = { values: Values; token: string; transport: string; readonly?: boolean; rear?: boolean };
 export type Telemetry = {
@@ -43,7 +45,7 @@ export type Fan = {
 
 export const rpc = {
   settings: callable<[], Setting[]>("settings"),
-  change: callable<[string, string], string>("change"),
+  change: callable<[string, string], Change>("change"),
   firmwarePanel: callable<[string], Record<string, FirmwareRecord>>("firmware_panel"),
   firmware: callable<[string, Values | null, string, string], FirmwareRecord>("firmware"),
   analog: callable<[[string, Values, string][], string], Record<string, FirmwareRecord>>("analog"),
@@ -75,6 +77,7 @@ const initial = {
   loaded: false,
   busy: "" as string,
   note: "",
+  messages: {} as Record<string, string>,
   records: {} as Record<string, FirmwareRecord>,
   original: {} as Record<string, FirmwareRecord>,
   drafts: {} as Record<string, Values>,
@@ -102,7 +105,8 @@ export function update(patch: Partial<State>) {
   listeners.forEach((fn) => fn());
 }
 export const getState = () => state;
-export function useStore() {
+/** Rerenders only when the selected value changes, so select existing values rather than build new ones. */
+export function useStore<T>(select: (state: State) => T): T {
   return useSyncExternalStore(
     (fn) => {
       listeners.add(fn);
@@ -110,7 +114,7 @@ export function useStore() {
         listeners.delete(fn);
       };
     },
-    () => state,
+    () => select(state),
   );
 }
 
@@ -130,33 +134,72 @@ const STALE_MS = 30_000;
 let refreshedAt = 0;
 export const isStale = () => Date.now() - refreshedAt > STALE_MS;
 
-export async function refreshSettings(message = "") {
+const CONTROLLER = [undefined, "Controller", "Firmware", "Hardware"];
+const NO_CONTROLLER = "No Legion controller found. Connect both controllers and check the hid-lenovo-go driver.";
+
+// Values the user is still moving a slider to; rows read meanwhile must not undo them.
+const sliding = new Map<string, { value: string; timer: ReturnType<typeof setTimeout> }>();
+const COLOR = ["color", "color_rgb"];
+const PICKER = { customColor: false, hueSat: undefined, hexDraft: undefined };
+
+function showRows(fresh: Setting[], changedId = "") {
+  const colorOf = (rows: Setting[]) => rows.find((r) => r.id === "color_rgb")?.value;
+  const [before, after] = [colorOf(state.rows), colorOf(fresh)];
+  const recolored = !!before && !!after && before !== after && !COLOR.includes(changedId);
+  update({
+    rows: fresh.map((r) => (sliding.has(r.id) ? { ...r, value: sliding.get(r.id)!.value } : r)),
+    // Another program changed the colour, so the picker's own draft no longer describes it.
+    ...(recolored ? PICKER : {}),
+  });
+}
+
+export async function refreshSettings() {
   try {
     const rows = await rpc.settings();
     refreshedAt = Date.now();
-    update({
-      rows,
-      note: rows.length
-        ? message
-        : "No Legion controller found. Connect both controllers and check the hid-lenovo-go driver.",
-    });
+    showRows(rows);
+    update({ note: rows.some((r) => CONTROLLER.includes(r.section)) ? "" : NO_CONTROLLER });
   } catch (e) {
     update({ note: errorText(e) });
   }
 }
+
+const setMessage = (id: string, text: string) => update({ messages: { ...state.messages, [id]: text } });
 
 // Quick driver changes queue up instead of being dropped while another runs.
 let queue = Promise.resolve();
 export function changeSetting(id: string, value: string) {
   queue = queue.then(async () => {
     try {
-      const message = await rpc.change(id, value);
-      await refreshSettings(message);
+      const { message, rows } = await rpc.change(id, value);
+      if (rows) {
+        const read = new Map(rows.map((r) => [r.id, r]));
+        showRows(
+          state.rows.map((r) => read.get(r.id) ?? r),
+          id,
+        );
+      } else {
+        await refreshSettings();
+      }
+      setMessage(id, message);
     } catch (e) {
-      await refreshSettings(errorText(e));
+      await refreshSettings();
+      if (COLOR.includes(id)) update({ hueSat: undefined, hexDraft: undefined });
+      setMessage(id, errorText(e));
     }
   });
   return queue;
+}
+
+/** Sliders emit every step while held; write only the value the user settles on, per setting. */
+export function slideSetting(id: string, value: string) {
+  clearTimeout(sliding.get(id)?.timer);
+  const timer = setTimeout(() => {
+    sliding.delete(id);
+    void changeSetting(id, value);
+  }, 400);
+  sliding.set(id, { value, timer });
+  update({ rows: state.rows.map((r) => (r.id === id ? { ...r, value } : r)) });
 }
 
 export const pretty = (s: string) =>

@@ -124,7 +124,7 @@ const api = {
       { id: "soft/Map A", label: "Map A", value: "A", section: "Buttons", options: ["A", "B", "X", "Y", "Disabled"] },
     ];
   },
-  async change(id, value) {
+  async apply(id, value) {
     await wait(id === "controller_os" ? 1800 : 200);
     if (id === "controller_os") {
       mode = value;
@@ -154,6 +154,9 @@ const api = {
     if (id.startsWith("soft/")) return relay === "Active" ? "" : "Saved. Applies when the virtual gamepad starts.";
     sys[id][1] = value;
     return "";
+  },
+  async change(id, value) {
+    return { message: await api.apply(id, value), rows: null };
   },
   async firmware_panel() {
     await wait(2500);

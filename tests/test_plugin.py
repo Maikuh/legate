@@ -79,11 +79,44 @@ class Offline(unittest.TestCase):
             rows = {r["id"]: r for r in main.extra()}
             self.assertEqual(rows["charge_limit"]["value"], "true")
             self.assertEqual(rows["charge_limit"]["section"], "Power")
-            self.assertNotIn("power_light", rows)
+            self.assertTrue(rows["power_light"]["unavailable"], "a failed read is shown, not hidden")
             main.update("charge_limit", "false")
             set_limit.assert_called_once_with(main.SYS, False)
             with self.assertRaises(ValueError):
                 main.update("charge_limit", "maybe")
+
+    def test_a_change_reads_only_the_rows_it_affects(self):
+        root = "bus/hid/drivers/hid-lenovo-go/0003:17EF:61EB.0001/"
+        led = "class/leds/go:rgb:joystick_rings/"
+        for name, value in ((root+"rumble_intensity", "low"), (root+"touchpad/enabled", "true"), (led+"effect", "breathe"),
+                            (led+"speed", "20"), (led+"brightness", "50"), (led+"multi_index", "red green blue"),
+                            (led+"max_brightness", "100"), (led+"multi_intensity", "0 0 0")):
+            self.file(name, value)
+        opened = []
+        read = Path.read_text
+        def spy(path, *args, **kwargs):
+            opened.append(path.name)
+            return read(path, *args, **kwargs)
+        with patch.object(Path, "read_text", spy):
+            result = main.change_setting("rumble_intensity", "high")
+        self.assertEqual([(r["id"], r["value"]) for r in result["rows"]], [("rumble_intensity", "high")])
+        self.assertEqual(set(opened), {"rumble_intensity"}, "no other control is queried")
+        self.assertEqual({r["id"] for r in main.change_setting("color", "Red")["rows"]}, {"color", "color_rgb"})
+        self.assertEqual({r["id"] for r in main.change_setting("effect", "rainbow")["rows"]},
+                         {"effect", "speed", "brightness", "color", "color_rgb"})
+        self.assertEqual([r["id"] for r in main.change_setting("speed", "40")["rows"]], ["speed"])
+        self.assertIsNone(main.rows_after("controller_os"), "a rebind can change anything")
+
+    def test_firmware_default_can_be_forgotten(self):
+        other_tool = [10] * 10
+        firmware = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115]
+        with patch.dict(main.os.environ, {"DECKY_PLUGIN_SETTINGS_DIR": str(self.root / "settings")}):
+            main.write_pref("fan_original", other_tool)
+            self.assertEqual(main.change_setting("fan_original", "forget"), {"message": "", "rows": []})
+            with patch.object(main.fan, "current", return_value=tuple(firmware)):
+                self.assertEqual(main.fan_table(None, [])["original"], firmware)
+            with self.assertRaises(ValueError):
+                main.update("fan_original", "1 2 3")
 
     def test_kernel_profile_blocks_acpi_switch(self):
         import asyncio
