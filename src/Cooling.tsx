@@ -223,6 +223,9 @@ function Restore({ row, busy }: { row?: Setting; busy: boolean }) {
   );
 }
 
+// The system names Lenovo's Quiet mode low-power.
+const named = (p: string) => (p === "Quiet" ? "Low power" : p);
+
 export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting; restore?: Setting }) {
   const { busy, coolingOpen, profile, fan, coolingNote, telemetry } = useStore();
   useTelemetry(!!row && coolingOpen);
@@ -259,8 +262,6 @@ export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting;
     const live = profile || managed;
     const kernel = telemetry.kernel || managed;
     const differs = !!profile && !!telemetry.kernel && profile !== telemetry.kernel;
-    // The system names Lenovo's Quiet mode low-power.
-    const named = (p: string) => (p === "Quiet" ? "Low power" : p);
     const hint = live === "Custom" ? "" : "Fan curves only apply in Custom. Switch the profile to Custom to edit one. ";
     return (
       <PanelSection title="Cooling">

@@ -488,7 +488,7 @@ for (const [key, target] of plan) {
   );
 }
 for (const [key, target] of plan) assert.equal(byLabel(key).props.selectedOption, target);
-for (const [key] of [...plan].reverse()) {
+for (const [key] of plan.toReversed()) {
   byLabel(key).props.onChange({ data: "Unassigned" });
   await flush();
   assert.deepEqual(

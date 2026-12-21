@@ -13,5 +13,14 @@
   "ignorePatterns": ["dist/**", "build/**", "preview/bundle.js"],
   "rules": {
     "react/react-in-jsx-scope": "off"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["preview/**"],
+      "rules": {
+        "import/no-unassigned-import": "off",
+        "eslint/no-underscore-dangle": "off"
+      }
+    }
+  ]
 }

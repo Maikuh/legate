@@ -61,12 +61,12 @@ const api = {
   async settings() {
     await wait(150);
     return [
-      ...Object.entries(sys).map(([id, [label, value, opts, light]]) => ({
+      ...Object.entries(sys).map(([id, [label, value, opts, isLight]]) => ({
         id,
         label,
         value,
         options: opts.split(" "),
-        light: !!light,
+        light: !!isLight,
       })),
       {
         id: "versions",
