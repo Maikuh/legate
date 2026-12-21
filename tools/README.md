@@ -31,12 +31,12 @@ sudo legate-wake-log.py --mark "reattached"
 
 Remove it with `sudo systemctl disable --now legate-wake-log` and delete the two installed files.
 
-## Controller diagnostic
+## legate-diagnostic.py
 
-`py_modules/legion_usb.py` doubles as a command-line diagnostic for the controller's configuration protocol, used to establish the results in [docs/hardware-record.md](../docs/hardware-record.md). Run it on the handheld with games, Decky's Legate panel and other controller tools closed:
+`tools/legate-diagnostic.py` is a command-line diagnostic for the controller's configuration protocol, used to establish the results in [docs/hardware-record.md](../docs/hardware-record.md). Run it from a clone of this repository on the handheld, with games, Decky's Legate panel and other controller tools closed:
 
 ```bash
-sudo python3 py_modules/legion_usb.py --help
+sudo python3 tools/legate-diagnostic.py --help
 ```
 
 Options that claim the controller's vendor interface briefly rebind the driver, which can reset the controller's OS mode.
@@ -53,3 +53,5 @@ Options that claim the controller's vendor interface briefly rebind the driver, 
 | `--clear-y1`                                             | Targeted recovery for a Y1 → A assignment on the original test firmware.                                                      |
 
 Test runs save a private JSON backup of all 30 mapping rows and the starting OS mode under `/var/tmp`. A backup records one run; never apply it to a later configuration.
+
+Each back-button change in the Legate panel saves the same kind of file as `/var/tmp/legion-rear-edit-*.json`, and only the last five are kept. If a change was interrupted, `--check-rear` compares the controller with the newest one and `--restore-rear` undoes that single change.

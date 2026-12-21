@@ -4,7 +4,6 @@ Kernel interfaces win when present; the ACPI fallbacks use the same Lenovo WMI c
 Handheld Daemon's adjustor and Legion Space (see docs/protocol.md).
 """
 import re
-from pathlib import Path
 
 import legion_fan as fan
 

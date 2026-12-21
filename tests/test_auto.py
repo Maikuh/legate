@@ -72,7 +72,7 @@ class ControllerMode(unittest.TestCase):
         self.path=base/"os_mode"
         for name,value in (("os_mode","linux"),("mode","xinput"),("fps_switch_status","gamepad"),("os_mode_index","windows linux")):
             (base/name).write_text(value)
-        for p in (patch.object(main.fan,"supported",return_value=True),patch.object(main.legion_usb,"mode_node",return_value=self.path),patch.object(main.legion_usb,"rear_identity",return_value=(base,1,11)),patch.object(main.time,"sleep"),patch.object(main,"RELAY",Mock(status="Stopped"))):
+        for p in (patch.object(main.fan,"supported",return_value=True),patch.object(main.legion_rear,"mode_node",return_value=self.path),patch.object(main.legion_rear,"rear_identity",return_value=(base,1,11)),patch.object(main.time,"sleep"),patch.object(main,"RELAY",Mock(status="Stopped"))):
             p.start()
             self.addCleanup(p.stop)
 

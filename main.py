@@ -9,7 +9,9 @@ import legion_input as pad
 import legion_fan as fan
 import legion_native as native
 import legion_power as power
+import legion_rear
 import legion_usb
+from legion_buttons import ACTIONS, LEFT, NAMES
 sys.path.pop(0)
 import functools
 import json
@@ -176,9 +178,7 @@ def controls(only=None):
     return rows
 
 
-REAR = {"Y1":(3,28),"Y2":(3,29),"Y3":(4,30),"M2":(4,33),"M3":(4,34)}
-ACTIONS = dict(zip("Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(),
-                   [0,*range(3,17),*range(18,26),35,36]))
+REAR = {name: (3 if code in LEFT else 4, code) for name, code in native.REAR.items()}
 POINTS = {"Linear":(24,24,8,8),"Precision":(24,20,8,4),"Quick":(24,28,8,12)}
 NATIVE = {k:list(ACTIONS) for k in REAR}
 for side in ("Left","Right"):
@@ -316,7 +316,7 @@ RELAY = pad.Relay()
 def controller_mode():
     if not fan.supported(SYS):
         raise ValueError("Requires Lenovo 83E1")
-    path=legion_usb.mode_node(SYS)
+    path=legion_rear.mode_node(SYS)
     mode=path.read_text().strip()
     if mode not in ("linux","windows"):
         raise ValueError("Unknown controller OS mode")
@@ -783,7 +783,7 @@ def update(key,value):
         path,current=controller_mode()
         if current!=value:
             try:
-                legion_usb.rear_mode(SYS,legion_usb.rear_identity(SYS),value)
+                legion_rear.rear_mode(SYS,legion_rear.rear_identity(SYS),value)
             except OSError as exc:
                 raise OSError("Mode unverified. Press Refresh before retrying. "+str(exc)) from exc
         return ""
@@ -870,15 +870,15 @@ def settings_session():
                 if (path.parent.parent,legion_usb.locate(SYS)[2:])!=previous:
                     raise ValueError("Controller changed")
                 if mode=="linux":
-                    legion_usb.rear_mode(SYS,(path.parent.parent.parent,*previous[1]),"windows")
+                    legion_rear.rear_mode(SYS,(path.parent.parent.parent,*previous[1]),"windows")
             except (OSError,ValueError) as exc:
                 raise OSError("Windows mode unconfirmed. Press Refresh, then reload controller settings. "+str(exc)) from exc
 
 
 def rear_record(key,target):
-    label=next(name for name,code in ACTIONS.items() if code==target)
+    label=NAMES[target]
     return dict(values=[label if target else "Unassigned"],
-                token="01"+legion_usb.rear_row(key,target).hex(),transport="usb",rear=True)
+                token="01"+legion_rear.rear_row(key,target).hex(),transport="usb",rear=True)
 
 
 def edit_rear(key,values,expected):
@@ -886,30 +886,30 @@ def edit_rear(key,values,expected):
         raise ValueError("Choose a rear button assignment")
     target=0 if values[0]=="Clear" else ACTIONS.get(values[0])
     if target is None or expected not in {
-            "01"+legion_usb.rear_row(key,n).hex() for n in ACTIONS.values() if n!=target}:
+            "01"+legion_rear.rear_row(key,n).hex() for n in ACTIONS.values() if n!=target}:
         raise ValueError("Read the rear button again before editing")
-    device=legion_usb.rear_identity(SYS)
-    _,mode=legion_usb.rear_state(SYS,device)
-    legion_usb.check_y1_device(SYS,mode)
+    device=legion_rear.rear_identity(SYS)
+    _,mode=legion_rear.rear_state(SYS,device)
+    legion_rear.check_device(SYS,mode)
     try:
-        with legion_usb.rear_session(SYS,device) as send:
-            before=legion_usb.rear_snapshot(send)
+        with legion_rear.rear_session(SYS,device) as send:
+            before=legion_rear.rear_snapshot(send)
             if "01"+before[key].hex()!=expected:
                 raise ValueError("Mapping changed. Refresh before editing.")
-            legion_usb.backup_edit(before,mode,key,target)
+            legion_rear.backup_edit(before,mode,key,target)
             legion_usb.checkpoint()
-            if legion_usb.rear_snapshot(send)!=before:
+            if legion_rear.rear_snapshot(send)!=before:
                 raise ValueError("Mappings changed during setup. No write.")
-            wanted={**before,key:legion_usb.rear_row(key,target)}
-            legion_usb.rear_write(send,key,target)
-            if legion_usb.rear_snapshot(send)!=wanted:
+            wanted={**before,key:legion_rear.rear_row(key,target)}
+            legion_rear.rear_write(send,key,target)
+            if legion_rear.rear_snapshot(send)!=wanted:
                 raise OSError("Unexpected mapping readback. Refresh before retrying.")
         legion_usb.checkpoint()
-        with legion_usb.rear_session(SYS,device) as send:
-            if legion_usb.rear_snapshot(send)!=wanted:
+        with legion_rear.rear_session(SYS,device) as send:
+            if legion_rear.rear_snapshot(send)!=wanted:
                 raise OSError("Mappings changed after reconnect. Refresh before retrying.")
     finally:
-        legion_usb.rear_mode(SYS,device,mode)
+        legion_rear.rear_mode(SYS,device,mode)
     return rear_record(key,target)
 
 
@@ -1049,7 +1049,7 @@ def mark_rear(result):
     """Rear mappings are edited over Direct USB whichever way they were read, on known firmware only."""
     try:
         _,os_mode=controller_mode()
-        legion_usb.check_y1_device(SYS,os_mode)
+        legion_rear.check_device(SYS,os_mode)
     except (OSError,ValueError):
         return result
     for label,key in native.REAR.items():

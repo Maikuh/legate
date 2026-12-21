@@ -40,7 +40,7 @@ USB paths, hidraw and event numbers change between boots; the code discovers the
 
 ## Rear buttons
 
-These results come from the standalone diagnostic (`py_modules/legion_usb.py --test-rear` and `--test-rear-multi`), which writes through the same protocol code the plugin uses.
+These results come from the standalone diagnostic (`tools/legate-diagnostic.py --test-rear` and `--test-rear-multi`), which writes through the same protocol code the plugin uses.
 
 - Each of Y1, Y2, Y3, M2 and M3 was assigned to A, produced Xbox A only while held, and was cleared again. Every assignment and clear was acknowledged with status `00`.
 - All five held distinct assignments at the same time: Y1 → A, Y2 → B, Y3 → X, M2 → Y, M3 → LB. Each produced exactly its destination during its own hold, with a clean release, on the same HID instance in Windows mode.
@@ -124,7 +124,7 @@ Open questions, roughly in order of value:
 - Run the newer, untested features once: left and right gyro in Steam, and whether the curve survives sleep.
 - An integration test that drives the compiled UI and the real Python RPCs together against a simulated controller that loses Windows mode on rebind, replaying the five-pair sequence through Decky logic (one SET per change, stale tokens, remounts, panel closing mid-call).
 - Show stored versus active state for rear mappings: last observed OS mode, when it was read, and whether physical output was verified.
-- Durable, device-bound recovery records for interrupted mapping writes, instead of the plugin's plaintext row snapshots in `/var/tmp`.
+- Durable, device-bound recovery records for interrupted mapping writes, instead of the plugin's row snapshots in `/var/tmp`.
 - A guided analog capture (raw and evdev, neutral, range, monotonicity) before trusting trigger and stick writes beyond readback.
 - Stock SteamOS, other kernels and firmware, and behaviour after OS updates, sleep, reconnect and reboot.
 - Gyro as device and IMU bypass are understood but deliberately not exposed.

@@ -5,9 +5,8 @@ import stat
 import time
 from pathlib import Path
 
-LEFT = {3,4,5,6,7,13,14,15,16,22,23,28,29,35,36}
-RIGHT = {8,9,10,11,12,18,19,20,21,24,25,30,32,33,34}
-REAR = {"Y1":28,"Y2":29,"Y3":30,"M2":33,"M3":34}
+from legion_buttons import LEFT, REAR, RIGHT
+
 # get command, set command, subcommand, record size
 OPS = {"Trigger":(9,10,2,2), "Dead zone":(11,12,2,2),
        "Curve":(11,12,3,15), "Button":(17,18,11,8), "Layout":(17,18,6,1),

@@ -6,10 +6,9 @@ import struct
 import threading
 import time
 from fcntl import ioctl
-from pathlib import Path
 
-KEYS = dict(A=304,B=305,X=307,Y=308,LB=310,RB=311,View=314,Menu=315,
-            Guide=316,L3=317,R3=318)
+from legion_buttons import KEYS
+
 HAT = {"Up":(17,-1),"Down":(17,1),"Left":(16,-1),"Right":(16,1)}
 BUTTONS = [*KEYS,*HAT,"LT","RT"]
 AXES = [0,1,2,3,4,5,16,17]

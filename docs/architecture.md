@@ -13,19 +13,22 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 
 ## Code map
 
-| Path                                                                | Role                                                                                                                                                                   |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.py`                                                           | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, startup fan restore.                                       |
-| `py_modules/legion_native.py`                                       | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw.                         |
-| `py_modules/legion_usb.py`                                          | Direct USB transport (libusb through ctypes), rear-mapping table operations, OS mode handling. Also a diagnostic CLI (`sudo python3 py_modules/legion_usb.py --help`). |
-| `py_modules/legion_fan.py`                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                         |
-| `py_modules/legion_power.py`                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                              |
-| `py_modules/legion_boost.py`                                        | Boost headroom above Steam's TDP limit.                                                                                                                                |
-| `py_modules/legion_input.py`                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                           |
-| `src/store.ts`                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                           |
-| `src/index.tsx`                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                         |
-| `src/Controller.tsx` · `Device.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; cooling; virtual gamepad.                                                                       |
-| `tests/test_*.py` · `tests/test-ui.mjs`                             | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend.          |
+| Path                                                                | Role                                                                                                                                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.py`                                                           | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, startup fan restore.                              |
+| `py_modules/legion_native.py`                                       | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw.                |
+| `py_modules/legion_usb.py`                                          | Direct USB transport (libusb through ctypes): claiming the vendor interface, exchanging reports, and cutting operations short on unload.                      |
+| `py_modules/legion_rear.py`                                         | Rear-mapping table operations, OS mode handling, verified firmware versions and recovery files.                                                               |
+| `py_modules/legion_buttons.py`                                      | Button codes shared by the modules above, the virtual gamepad and the diagnostic.                                                                             |
+| `tools/legate-diagnostic.py`                                        | Command-line controller diagnostic and mapping recovery. Not part of the install archive.                                                                     |
+| `py_modules/legion_fan.py`                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                |
+| `py_modules/legion_power.py`                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                     |
+| `py_modules/legion_boost.py`                                        | Boost headroom above Steam's TDP limit.                                                                                                                       |
+| `py_modules/legion_input.py`                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                  |
+| `src/store.ts`                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                  |
+| `src/index.tsx`                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                |
+| `src/Controller.tsx` · `Device.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; cooling; virtual gamepad.                                                              |
+| `tests/test_*.py` · `tests/test-ui.mjs`                             | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend. |
 
 ## Where each setting comes from
 

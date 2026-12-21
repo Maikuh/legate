@@ -98,8 +98,8 @@ class LegateCheck(unittest.TestCase):
         self.assertIn("not verified on this controller firmware", self.run_check()[1])
 
     def test_firmware_list_matches_the_plugin(self):
-        from main import legion_usb
-        self.assertEqual(check.REAR_FIRMWARE, legion_usb.REAR_FIRMWARE)
+        from main import legion_rear
+        self.assertEqual(check.REAR_FIRMWARE, legion_rear.REAR_FIRMWARE)
 
     def test_details_name_each_source(self):
         self.legion_go()
