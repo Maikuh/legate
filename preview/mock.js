@@ -4,7 +4,9 @@ const scenario = new URLSearchParams(location.search);
 const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(
   " ",
 );
+// Query parameters: mode=windows, noip (no InputPlumber), noacpi, acpiprofile, fail (reads), changefail, unavailable, nohardware.
 let mode = scenario.get("mode") || "linux";
+const prefs = { auto_load: false, fan_restore: false, ring_restore: true, light_controls: true };
 const sys = {
   rumble_intensity: ["Rumble", "high", "off low medium high"],
   "touchpad/enabled": ["Touchpad", "true", "false true"],
@@ -46,6 +48,7 @@ let charge = false,
 let profile = "Balanced",
   fan = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
   customFan = [],
+  original = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
   relay = "Stopped";
 const rec = (name, values) => ({
   values,
@@ -62,7 +65,16 @@ const panel = () => ({
 const api = {
   async settings() {
     await wait(150);
+    const prefRows = Object.entries(prefs).map(([id, value]) => ({
+      id: "pref/" + id,
+      label: id,
+      value: String(value),
+      section: "Prefs",
+      options: ["false", "true"],
+    }));
+    if (scenario.has("nohardware")) return prefRows;
     return [
+      ...prefRows,
       ...Object.entries(sys).map(([id, [label, value, opts, isLight]]) => ({
         id,
         label,
@@ -84,6 +96,7 @@ const api = {
         value: String(charge),
         section: "Power",
         options: ["false", "true"],
+        unavailable: scenario.has("unavailable"),
       },
       {
         id: "power_light",
@@ -126,6 +139,15 @@ const api = {
   },
   async apply(id, value) {
     await wait(id === "controller_os" ? 1800 : 200);
+    if (scenario.has("changefail")) throw new Error("Setting not confirmed by firmware");
+    if (id.startsWith("pref/")) {
+      prefs[id.slice(5)] = value === "true";
+      return "";
+    }
+    if (id === "fan_original") {
+      original = [];
+      return "";
+    }
     if (id === "controller_os") {
       mode = value;
       return "";
@@ -165,7 +187,7 @@ const api = {
   },
   async firmware(name, values, token) {
     await wait(2200);
-    if (panel()[name].token !== token) throw new Error("ValueError: Mapping changed. Refresh before editing.");
+    if (panel()[name].token !== token) throw new Error("Mapping changed. Refresh before editing.");
     if (name in rear) rear[name] = values[0] === "Clear" ? "Unassigned" : values[0];
     else analog[name] = values;
     return rec(name, name in rear ? [rear[name]] : values);
@@ -173,7 +195,7 @@ const api = {
   async analog(changes) {
     await wait(2200);
     if (changes.some(([name, , token]) => panel()[name].token !== token))
-      throw new Error("ValueError: Setting changed. Read again before applying.");
+      throw new Error("Setting changed. Read again before applying.");
     for (const [name, values] of changes) analog[name] = values;
     return Object.fromEntries(changes.map(([name, values]) => [name, rec(name, values)]));
   },
@@ -209,7 +231,7 @@ const api = {
       customFan = points;
     return {
       points: fan,
-      original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+      original,
       custom: customFan,
       rpm: 75,
       labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
