@@ -106,7 +106,7 @@ class RearDiagnostic(unittest.TestCase):
 
     def test_manual_recovery(self):
         self.rows[34]=usb.rear_row(34,18)
-        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",False)),patch("builtins.input",return_value="RESTORE REAR"):
+        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",usb.backup_plan({}))),patch("builtins.input",return_value="RESTORE REAR"):
             usb.test_rear(self.root,"backup")
         self.assertEqual(self.writes,[(34,0)])
         self.assertEqual(self.mode.read_text().strip(),"linux")
@@ -152,7 +152,7 @@ class RearDiagnostic(unittest.TestCase):
 
     def test_check_backup_get_only(self):
         self.mode.write_text("linux")
-        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",False)),patch.object(usb,"rear_mode",side_effect=AssertionError):
+        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",usb.backup_plan({}))),patch.object(usb,"rear_mode",side_effect=AssertionError):
             usb.check_rear("backup",self.root)
             self.rows[33]=usb.rear_row(33,18)
             with self.assertRaisesRegex(OSError,"Mapping differences"):
@@ -192,7 +192,7 @@ class RearDiagnostic(unittest.TestCase):
 
     def test_plugin_roundtrips(self):
         import main
-        with patch.object(usb,"backup_rows"):
+        with patch.object(usb,"backup_edit"):
             for k in usb.REAR_IDS:
                 name="Map "+usb.SOURCES[k]
                 self.rows[k]=usb.rear_row(k,0)
@@ -283,7 +283,7 @@ class RearDiagnostic(unittest.TestCase):
         self.max_changes=5
         self.rows[29]=usb.rear_row(29,19)
         self.rows[34]=usb.rear_row(34,22)
-        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",True)),patch("builtins.input",return_value="RESTORE REAR"):
+        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",usb.MULTI_PLAN)),patch("builtins.input",return_value="RESTORE REAR"):
             usb.test_rear(self.root,"backup")
         self.assertEqual(self.rows,self.original)
         self.assertEqual(self.mode.read_text().strip(),"linux")
@@ -305,7 +305,7 @@ class RearDiagnostic(unittest.TestCase):
     def test_multi_rejects_unrelated_recovery(self):
         self.rows[29]=usb.rear_row(29,19)
         self.rows[30]=usb.rear_row(30,22)
-        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",True)),patch("builtins.input",return_value="RESTORE REAR"),self.assertRaisesRegex(OSError,"Unexpected differences"):
+        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",usb.MULTI_PLAN)),patch("builtins.input",return_value="RESTORE REAR"),self.assertRaisesRegex(OSError,"Unexpected differences"):
             usb.test_rear(self.root,"backup")
         self.assertFalse(self.writes)
 
@@ -319,7 +319,7 @@ class RearDiagnostic(unittest.TestCase):
         for mode in ("linux","windows"):
             self.mode.write_text(mode)
             expected=self.original.copy()
-            with patch.object(usb,"backup_rows"):
+            with patch.object(usb,"backup_edit"):
                 for key,label,target in plan+[(k,"Clear",0) for k,_,_ in reversed(plan)]:
                     token="01"+expected[key].hex()
                     record=main.route_config("Map "+usb.SOURCES[key],[label],token,"usb")
@@ -328,3 +328,91 @@ class RearDiagnostic(unittest.TestCase):
                     self.assertEqual(self.rows,expected)
                     self.assertEqual(self.mode.read_text().strip(),mode)
             self.assertEqual(self.rows,self.original)
+
+    def test_edit_backup_restores_only_that_edit(self):
+        self.rows[30]=self.original[30]=usb.rear_row(30,19)
+        plan=usb.backup_plan({"plan":"edit","edit":[30,20]})
+        with patch.object(usb,"load_rear_backup",return_value=(self.original,"linux",plan)),patch("builtins.input",return_value="RESTORE REAR"):
+            self.rows[30]=usb.rear_row(30,21)
+            with self.assertRaisesRegex(OSError,"Refusing"):
+                usb.test_rear(self.root,"backup")
+            self.assertFalse(self.writes)
+            self.rows[30]=usb.rear_row(30,20)
+            usb.test_rear(self.root,"backup")
+        self.assertEqual(self.writes,[(30,19)])
+
+    def test_stopping_before_the_set_writes_nothing(self):
+        import main
+        self.addCleanup(usb.STOPPING.clear)
+        self.rows[30]=usb.rear_row(30,0)
+        with patch.object(usb,"backup_edit",side_effect=lambda *_:usb.STOPPING.set()):
+            with self.assertRaisesRegex(OSError,"Legate is stopping"):
+                main.route_config("Map Y3",["A"],"01"+self.rows[30].hex(),"usb")
+        self.assertFalse(self.writes)
+        self.assertEqual(self.mode.read_text().strip(),"windows","the original mode is put back")
+
+
+class Backups(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root=Path(temp.name)
+        for p in (patch.object(usb,"BACKUPS",self.root),patch("builtins.print")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.rows={key:usb.rear_row(key,0) if key in usb.REAR_IDS else bytes([key,1,0,0,0,0,0]) for key in usb.SOURCES if key}
+
+    def test_edits_are_pruned_but_diagnostic_backups_stay(self):
+        import json,os
+        kept=Path(usb.rear_backup(self.rows,"linux"))
+        names=[]
+        for age in range(8):
+            names.append(Path(usb.backup_edit(self.rows,"windows",28,18)))
+            os.utime(names[-1],(1000+age,1000+age))
+        left=set(self.root.iterdir())
+        self.assertIn(kept,left)
+        self.assertEqual(len(left),1+usb.EDIT_BACKUPS)
+        self.assertIn(names[-1],left)
+        data=json.loads(names[-1].read_text())
+        self.assertEqual((data["mode"],usb.backup_plan(data)),("windows",{28:18}))
+
+    def test_bad_plans_are_refused(self):
+        for data in ({"plan":"other"},{"plan":"edit"},{"plan":"edit","edit":[28,99]},{"plan":"edit","edit":[18,18]},{"plan":"edit","edit":["28",18]}):
+            with self.assertRaises(ValueError):
+                usb.backup_plan(data)
+
+
+class Firmware(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root=Path(temp.name)
+        hid=self.root/"hid"
+        for name,value in (("class/dmi/id/sys_vendor","LENOVO"),("class/dmi/id/product_name","83E1"),("hid/os_mode","linux"),
+                           ("hid/mode","xinput"),("hid/fps_switch_status","gamepad"),("hid/firmware_version","260422a"),
+                           ("hid/left_handle/firmware_version","260310a"),("hid/right_handle/firmware_version","260310a")):
+            (self.root/name).parent.mkdir(parents=True,exist_ok=True)
+            (self.root/name).write_text(value)
+        self.mcu=hid/"firmware_version"
+        node=patch.object(usb,"mode_node",return_value=hid/"os_mode")
+        node.start()
+        self.addCleanup(node.stop)
+
+    def test_only_verified_firmware_may_write(self):
+        usb.check_y1_device(self.root)
+        self.mcu.write_text("270101a")
+        with self.assertRaisesRegex(ValueError,"not verified on controller firmware 270101a"):
+            usb.check_y1_device(self.root)
+
+    def test_rear_mappings_read_over_hidraw_stay_editable(self):
+        import main
+        raw="01"+usb.rear_row(28,18).hex()
+        def configure(sys,actions,name,values,expected):
+            if name!="Map Y1":
+                raise ValueError("unknown record")
+            return dict(values=["A"],token=raw,readonly=True)
+        with patch.object(main,"SYS",self.root),patch.object(main.native,"configure",configure), \
+             patch.object(main,"controller_mode",return_value=(None,"linux")):
+            self.assertEqual(main.read_firmware_panel("auto")["Map Y1"],dict(values=["A"],token=raw,transport="usb",rear=True))
+            self.mcu.write_text("270101a")
+            self.assertNotIn("rear",main.read_firmware_panel("auto")["Map Y1"])

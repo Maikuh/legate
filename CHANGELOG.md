@@ -7,6 +7,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 ### Changed
 
 - Legate no longer checks the power limits every two seconds while boost is off.
+- Saving several trigger, dead zone and curve changes reconnects the controller once instead of once per setting.
+- `legate-check.py` shows the controller firmware and whether back buttons can be remapped on it.
 
 ### Fixed
 
@@ -15,6 +17,8 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 - Notifications raised while Steam restarts its interface are shown once it is back.
 - Closing or updating Legate during a controller read or write now cuts it short and hands the controller back, instead of risking Decky killing it halfway.
 - An unexpected error no longer stops _Restore my curve at startup_, _Restore brightness after sleep_ or boost until Legate restarts.
+- Back buttons stay editable when the kernel driver passes the controller's replies through.
+- Back-button edits keep only the last five recovery files in `/var/tmp`, in a format `--restore-rear` accepts.
 
 ## [0.5.0] - 2026-12-21
 

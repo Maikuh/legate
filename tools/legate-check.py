@@ -17,6 +17,9 @@ LEGACY = "0003:17EF:6182."
 VENDOR_PAGE = bytes.fromhex("06a0ff")
 CONFLICTS = {"hhd": "Handheld Daemon"}
 NOTES = {"inputplumber": "InputPlumber"}
+FIRMWARE_FILES = ("firmware_version", "left_handle/firmware_version", "right_handle/firmware_version")
+# Same set as REAR_FIRMWARE in py_modules; this script has to run on its own.
+REAR_FIRMWARE = {("260422a", "260310a", "260310a")}
 
 
 def read(path):
@@ -51,6 +54,14 @@ class Report:
 
 def bound_controllers(sys_root):
     return sorted(p.name for p in (sys_root / "bus/hid/drivers" / DRIVER).glob(CONTROLLER + "*"))
+
+
+def controller_firmware(sys_root):
+    for name in bound_controllers(sys_root):
+        found = tuple(read(sys_root / "bus/hid/drivers" / DRIVER / name / f) for f in FIRMWARE_FILES)
+        if all(found):
+            return found
+    return None
 
 
 def vendor_interface(sys_root, prefix=CONTROLLER):
@@ -139,6 +150,10 @@ def check(sys_root=Path("/sys"), proc_root=Path("/proc"), verbose=False):
                     "Back buttons, triggers, sticks, button layout and right gyro need it.",
                     "Attach the controllers in XInput mode, then run this again.")
 
+    firmware = controller_firmware(sys_root)
+    if firmware:
+        print(f"   {'':<15} Firmware MCU {firmware[0]}, left {firmware[1]}, right {firmware[2]}")
+
     acpi = Path(proc_root / "acpi/call").exists()
     if acpi:
         report.ok("acpi_call", "/proc/acpi/call is available")
@@ -166,6 +181,11 @@ def check(sys_root=Path("/sys"), proc_root=Path("/proc"), verbose=False):
                         "It writes the same power, fan and lighting settings. Use one tool for those.")
     if "inputplumber" in active:
         report.ok("Back buttons", "InputPlumber passes them to Steam as paddles; remap them in Steam")
+    elif firmware in REAR_FIRMWARE:
+        report.ok("Back buttons", "remapping is verified on this controller firmware")
+    elif firmware:
+        report.warn("Back buttons", "shown read-only: remapping is not verified on this controller firmware",
+                    "Please open a hardware report with the versions above.")
 
     if verbose:
         details(sys_root, proc_root)

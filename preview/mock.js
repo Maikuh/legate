@@ -167,6 +167,13 @@ const api = {
     else analog[name] = values;
     return rec(name, name in rear ? [rear[name]] : values);
   },
+  async analog(changes) {
+    await wait(2200);
+    if (changes.some(([name, , token]) => panel()[name].token !== token))
+      throw new Error("ValueError: Setting changed. Read again before applying.");
+    for (const [name, values] of changes) analog[name] = values;
+    return Object.fromEntries(changes.map(([name, values]) => [name, rec(name, values)]));
+  },
   async battery() {
     return { capacity: 19, status: "Charging", power_w: 3.6, health: 88, full_wh: 43.2, design_wh: 49.2, cycles: 289 };
   },

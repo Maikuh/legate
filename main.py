@@ -828,7 +828,7 @@ def edit_rear(key,values,expected):
             before=legion_usb.rear_snapshot(send)
             if "01"+before[key].hex()!=expected:
                 raise ValueError("Mapping changed. Refresh before editing.")
-            legion_usb.backup_rows(before)
+            legion_usb.backup_edit(before,mode,key,target)
             legion_usb.checkpoint()
             if legion_usb.rear_snapshot(send)!=before:
                 raise ValueError("Mappings changed during setup. No write.")
@@ -850,37 +850,72 @@ def edit_rear(key,values,expected):
 CONFIRM_ON_NEW_SESSION = {"Layout"}
 
 
-def confirm_write(name, spec, written):
+def confirm_writes(written):
     legion_usb.checkpoint()
     time.sleep(1)
+    fields = native.plugin_fields(ACTIONS)
     with settings_session() as send:
-        record = native.transaction(send,spec,ACTIONS,None,"")
-    if bytes.fromhex(record["token"]) != written:
+        records = {name: native.transaction(send,fields[name],ACTIONS,None,"") for name in written}
+    if any(bytes.fromhex(records[name]["token"]) != raw for name, raw in written.items()):
         raise OSError("Write not confirmed after reconnecting. Reload before retrying.")
-    return record
+    return records
+
+
+def direct_batch(changes):
+    """Runs every (name, values, expected token) in one claimed session: each claim pauses controller input."""
+    fields = native.plugin_fields(ACTIONS)
+    records, written = {}, {}
+    try:
+        with settings_session() as send:
+            for name, values, expected in changes:
+                legion_usb.checkpoint()
+                spec = fields[name]
+                try:
+                    records[name] = native.transaction(send,spec,ACTIONS,values,expected,
+                                                       confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
+                except OSError as exc:
+                    if getattr(exc, "written", None):
+                        written[name] = exc.written
+                    raise
+                if values is not None:
+                    written[name] = bytes.fromhex(records[name]["token"])
+    except OSError as exc:
+        if set(written) != {name for name, _, _ in changes}:
+            raise
+        # An acknowledged write can still fail its readback or the driver handback.
+        LOG.warning("Confirming %s after: %s", ", ".join(written), exc)
+        try:
+            return confirm_writes(written)
+        except OSError:
+            raise exc
+    if any([record.pop("unconfirmed", False) for record in records.values()]):
+        return confirm_writes(written)
+    return records
 
 
 def direct_config(name, values, expected):
-    spec = native.plugin_fields(ACTIONS)[name]
-    written = None
-    try:
-        with settings_session() as send:
-            result = native.transaction(send,spec,ACTIONS,values,expected,
-                                        confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
-            written = bytes.fromhex(result["token"])
-    except OSError as exc:
-        written = written or getattr(exc, "written", None)
-        if values is None or written is None:
-            raise
-        # An acknowledged write can still fail its readback or the driver handback.
-        LOG.warning("Confirming %s after: %s", name, exc)
-        try:
-            return confirm_write(name, spec, written)
-        except OSError:
-            raise exc
-    if result.pop("unconfirmed", False):
-        return confirm_write(name, spec, written)
-    return result
+    return direct_batch([(name, values, expected)])[name]
+
+
+ANALOG = tuple(f"{side} {kind}" for side in ("Left", "Right") for kind in ("Trigger", "Dead zone", "Curve"))
+
+
+def save_analog(changes, transport):
+    if not isinstance(changes, list) or not changes or any(
+            not isinstance(c, list) or len(c)!=3 or c[0] not in ANALOG or c[1] is None for c in changes):
+        raise ValueError("Unsupported controller settings")
+    if len({c[0] for c in changes})!=len(changes):
+        raise ValueError("Each setting can change only once")
+    if transport=="usb":
+        records = direct_batch(changes)
+    elif transport=="hid":
+        records = {}
+        for name, values, expected in changes:
+            legion_usb.checkpoint()
+            records[name] = native.configure(SYS,ACTIONS,name,values,expected)
+    else:
+        raise ValueError("Read the controller before choosing a write connection")
+    return {name: dict(record,transport=transport) for name, record in records.items()}
 
 
 def route_config(name, values, expected, transport):
@@ -933,14 +968,19 @@ def read_firmware_panel(mode):
 
     if mode!="usb":
         try:
-            return collect()
+            return mark_rear(collect())
         except TimeoutError:
             if mode!="auto":
                 raise
     with settings_session() as send:
         result=collect(send)
+    return mark_rear(result)
+
+
+def mark_rear(result):
+    """Rear mappings are edited over Direct USB whichever way they were read, on known firmware only."""
     try:
-        path,os_mode=controller_mode()
+        _,os_mode=controller_mode()
         legion_usb.check_y1_device(SYS,os_mode)
     except (OSError,ValueError):
         return result
@@ -989,6 +1029,13 @@ class Plugin:
             if RELAY.status=="Active":
                 raise ValueError("Stop the virtual gamepad before editing firmware settings")
             return await asyncio.to_thread(route_config,name,values,expected,transport)
+
+    @logged
+    async def analog(self, changes, transport):
+        async with LOCK:
+            if RELAY.status=="Active":
+                raise ValueError("Stop the virtual gamepad before editing firmware settings")
+            return await asyncio.to_thread(save_analog,changes,transport)
 
     @logged
     async def thermal(self, target, expected):

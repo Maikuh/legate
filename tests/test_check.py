@@ -84,6 +84,23 @@ class LegateCheck(unittest.TestCase):
         self.assertIn("is not the original Legion Go", out)
         self.assertIn("not used on this model", out)
 
+    def test_controller_firmware_decides_back_button_remapping(self):
+        self.legion_go()
+        self.controller()
+        self.assertNotIn("Back buttons  ", self.run_check()[1])
+        base = "sys/bus/hid/drivers/hid-lenovo-go/0003:17EF:61EB.0001/"
+        for name, value in zip(check.FIRMWARE_FILES, next(iter(check.REAR_FIRMWARE))):
+            self.file(base + name, value + "\n")
+        out = self.run_check()[1]
+        self.assertIn("Firmware MCU 260422a, left 260310a, right 260310a", out)
+        self.assertIn("remapping is verified", out)
+        self.file(base + "firmware_version", "270101a\n")
+        self.assertIn("not verified on this controller firmware", self.run_check()[1])
+
+    def test_firmware_list_matches_the_plugin(self):
+        from main import legion_usb
+        self.assertEqual(check.REAR_FIRMWARE, legion_usb.REAR_FIRMWARE)
+
     def test_details_name_each_source(self):
         self.legion_go()
         self.controller()

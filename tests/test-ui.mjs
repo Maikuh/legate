@@ -169,6 +169,16 @@ const api = {
     ...Object.fromEntries([...Object.keys(rear), ...Object.keys(analog)].map((n) => [n, record(n)])),
     "Left Curve": { values: [0, 0, 0, 0], token: "z", transport: "usb", readonly: true },
   }),
+  analog: (changes, transport) => {
+    assert.equal(transport, "usb");
+    return Object.fromEntries(
+      changes.map(([name, values, expected]) => {
+        assert.equal(expected, record(name).token, "stale token sent for " + name);
+        analog[name] = values;
+        return [name, record(name)];
+      }),
+    );
+  },
   firmware: (name, values, expected, transport) => {
     assert.equal(transport, "usb");
     assert.equal(expected, record(name).token, "stale token sent for " + name);
@@ -543,6 +553,7 @@ byLabel("Right stick dead zone").props.onChange(5);
 assert.equal(button("Save 2 changes").type, "ButtonItem");
 await button("Save 2 changes").props.onClick();
 await flush();
+assert.equal(calls.filter((c) => c[0] === "analog").length, 1, "one call saves every change");
 assert.deepEqual(analog["Left Trigger"], [40, 41]);
 assert.deepEqual(analog["Right Dead zone"], [5]);
 assert.ok(button("Restore first reading"));

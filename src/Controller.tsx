@@ -87,19 +87,22 @@ async function load() {
   });
 }
 
-async function write(name: string, values: Values) {
-  const current = getState().records[name];
+async function save(task: () => Promise<Record<string, FirmwareRecord>>) {
   try {
-    const result = await rpc.firmware(name, values, current.token, current.transport);
+    const saved = await task();
     const { records, drafts } = getState();
-    update({ records: { ...records, [name]: result }, drafts: { ...drafts, [name]: result.values } });
-    return true;
+    const values = Object.fromEntries(Object.entries(saved).map(([k, r]) => [k, r.values]));
+    update({ records: { ...records, ...saved }, drafts: { ...drafts, ...values } });
   } catch (e) {
     // Never keep editing on top of an unverified write.
     update({ records: {}, drafts: {}, loaded: false, firmwareNote: errorText(e) });
-    return false;
   }
 }
+
+const write = (name: string, values: Values) => {
+  const { token, transport } = getState().records[name];
+  return save(async () => ({ [name]: await rpc.firmware(name, values, token, transport) }));
+};
 
 async function assign(key: string, target: string) {
   await run("Map " + key, async () => {
@@ -122,9 +125,14 @@ async function setLayout(swapped: boolean) {
 async function applyAnalog() {
   await run("analog", async () => {
     update({ firmwareNote: "" });
-    for (const name of changed()) {
-      if (!(await write(name, getState().drafts[name]))) break;
-    }
+    const { records, drafts } = getState();
+    const names = changed();
+    await save(() =>
+      rpc.analog(
+        names.map((n) => [n, drafts[n], records[n].token]),
+        records[names[0]].transport,
+      ),
+    );
     await refreshSettings();
   });
 }
@@ -171,7 +179,7 @@ function BackButton({
   if (!record?.rear) {
     return (
       <PanelSectionRow>
-        <Field label={name} description={record ? "Read only on this firmware" : "No reading"}>
+        <Field label={name} description={record ? "Read only: not verified on this controller firmware" : "No reading"}>
           {NAMES[value] || value || "—"}
         </Field>
       </PanelSectionRow>

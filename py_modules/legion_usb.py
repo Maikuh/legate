@@ -628,15 +628,21 @@ def edit_y1_once(send,target,backup=backup_rows):
     return before
 
 
+FIRMWARE_FILES = ("firmware_version","left_handle/firmware_version","right_handle/firmware_version")
+# MCU, left and right versions whose rear mapping writes were verified on hardware. Mirrored in tools/legate-check.py.
+REAR_FIRMWARE = {("260422a","260310a","260310a")}
+
+
 def check_y1_device(root,expected_mode="linux"):
     path=mode_node(root)
     checks={root/"class/dmi/id/sys_vendor":"LENOVO",root/"class/dmi/id/product_name":"83E1",
-            path:expected_mode,path.parent/"mode":"xinput",path.parent/"fps_switch_status":"gamepad",
-            path.parent/"firmware_version":"260422a",path.parent/"left_handle/firmware_version":"260310a",
-            path.parent/"right_handle/firmware_version":"260310a"}
+            path:expected_mode,path.parent/"mode":"xinput",path.parent/"fps_switch_status":"gamepad"}
     for field,expected in checks.items():
         if field.read_text().strip()!=expected:
             raise ValueError("Unexpected "+field.name+" (expected "+expected+"). No write.")
+    firmware=tuple((path.parent/name).read_text().strip() for name in FIRMWARE_FILES)
+    if firmware not in REAR_FIRMWARE:
+        raise ValueError("Back-button writes are not verified on controller firmware "+" / ".join(firmware)+". No write.")
     return path
 
 
@@ -725,11 +731,28 @@ def rear_write(send,key,target):
     time.sleep(.25)
 
 
-def rear_backup(rows,mode,multi=False):
+BACKUPS = Path("/var/tmp")
+EDIT_BACKUPS = 5
+
+
+def backup_edit(rows,mode,key,target):
+    """Recovery file for one panel edit. Only edit backups are pruned, never those of a diagnostic run."""
+    name=rear_backup(rows,mode,edit=(key,target))
+    old=sorted(BACKUPS.glob("legion-rear-edit-*.json"),key=lambda p:p.lstat().st_mtime,reverse=True)
+    for path in old[EDIT_BACKUPS:]:
+        path.unlink(missing_ok=True)
+    return name
+
+
+def rear_backup(rows,mode,multi=False,edit=None):
     import tempfile,json
-    with tempfile.NamedTemporaryFile(prefix="legion-rear-",suffix=".json",dir="/var/tmp",
+    data=dict(mode=mode,plan="edit" if edit else "distinct-v1" if multi else "single-a",
+              rows=[r.hex() for _,r in sorted(rows.items())])
+    if edit:
+        data["edit"]=list(edit)
+    with tempfile.NamedTemporaryFile(prefix="legion-rear-edit-" if edit else "legion-rear-",suffix=".json",dir=BACKUPS,
                                      mode="w",delete=False) as f:
-        json.dump(dict(mode=mode,plan="distinct-v1" if multi else "single-a",rows=[r.hex() for _,r in sorted(rows.items())]),f)
+        json.dump(data,f)
         f.flush()
         os.fsync(f.fileno())
         print("Emergency recovery on this device only: sudo python3 legion_usb.py --restore-rear",f.name,flush=True)
@@ -738,7 +761,7 @@ def rear_backup(rows,mode,multi=False):
 
 def load_rear_backup(name):
     import json,stat,re
-    if not re.fullmatch(r"/var/tmp/legion-rear-[a-z0-9_]+\.json",name):
+    if not re.fullmatch(r"/var/tmp/legion-rear-(edit-)?[a-z0-9_]+\.json",name):
         raise ValueError("Use the exact printed backup path")
     with os.fdopen(os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
         info=os.fstat(f.fileno())
@@ -757,10 +780,21 @@ def load_rear_backup(name):
         rows[row[0]]=row
     if set(rows)!=set(SOURCES)-{0} or any(rows[k]!=rear_row(k,rows[k][2]) for k in REAR_IDS):
         raise ValueError("Unsupported backup")
+    return rows,data["mode"],backup_plan(data)
+
+
+def backup_plan(data):
+    """The temporary target each source may hold; recovery refuses anything else."""
     plan=data.get("plan","single-a")
-    if plan not in ("single-a","distinct-v1"):
+    if plan=="single-a":
+        return {key:18 for key in REAR_IDS}
+    if plan=="distinct-v1":
+        return MULTI_PLAN
+    edit=data.get("edit")
+    if plan!="edit" or not isinstance(edit,list) or len(edit)!=2 or any(type(v) is not int for v in edit):
         raise ValueError("Unknown backup plan")
-    return rows,data["mode"],plan=="distinct-v1"
+    rear_row(*edit)
+    return {edit[0]:edit[1]}
 
 
 def rear_identity(root):
@@ -938,10 +972,10 @@ def rear_result(key,frames,samples,output="A"):
     return ok
 
 
-def rear_restore(send,original,key):
+def rear_restore(send,original,key,target=18):
     current=rear_snapshot(send)
     if current[key]!=original[key]:
-        if current[key]!=rear_row(key,18):
+        if current[key]!=rear_row(key,target):
             raise OSError("Unexpected "+SOURCES[key]+" mapping. Refusing to overwrite.")
         rear_write(send,key,original[key][2])
         current=rear_snapshot(send)
@@ -1068,7 +1102,7 @@ def test_rear(root=Path("/sys"),recovery=None,multi=False):
     if not {"linux","windows"}<=set((path.parent/"os_mode_index").read_text().split()):
         raise ValueError("Missing OS mode choices")
     if recovery:
-        original,mode,multi=load_rear_backup(recovery)
+        original,mode,plan=load_rear_backup(recovery)
     print("Original mode to restore:",mode,flush=True)
     print("Experimental controller writes. Close games, Decky panel and other controller tools.")
     if multi:
@@ -1096,14 +1130,14 @@ def test_rear(root=Path("/sys"),recovery=None,multi=False):
                 with rear_session(root,device) as send:
                     current=rear_snapshot(send)
                     changed=[k for k in current if original[k]!=current[k]]
-                    if changed and multi:
-                        if any(k not in MULTI_PLAN or current[k]!=rear_row(k,MULTI_PLAN[k]) for k in changed):
+                    if changed and plan==MULTI_PLAN:
+                        if any(k not in plan or current[k]!=rear_row(k,plan[k]) for k in changed):
                             raise OSError("Unexpected differences from backup. No recovery write.")
                         restore_multi(send,original,changed)
                     elif changed:
-                        if len(changed)!=1 or changed[0] not in REAR_IDS:
-                            raise OSError("Changes exceed one rear test. No recovery write.")
-                        rear_restore(send,original,changed[0])
+                        if len(changed)!=1 or changed[0] not in plan:
+                            raise OSError("Changes exceed one rear edit. No recovery write.")
+                        rear_restore(send,original,changed[0],plan[changed[0]])
             else:
                 with rear_session(root,device) as send:
                     original=rear_snapshot(send)

@@ -249,3 +249,73 @@ class ConfirmWrite(unittest.TestCase):
         with self.assertRaisesRegex(OSError, "not confirmed after reconnecting"):
             self.run_with([(send, False), (fresh, False)], in_session=False)
 
+
+class AnalogBatch(unittest.TestCase):
+    """Several analog changes share one USB session."""
+
+    def setUp(self):
+        import main
+        from contextlib import contextmanager
+        self.main = main
+        self.state = {("Trigger", 3): bytes([0, 0]), ("Trigger", 4): bytes([0, 0]), ("Dead zone", 3): bytes([0, 255])}
+        self.sessions, self.writes = [], []
+        self.fail_exit = False
+        self.lose_reply = None
+
+        @contextmanager
+        def session():
+            self.sessions.append(1)
+            yield self.send
+            if self.fail_exit and len(self.sessions) == 1:
+                raise OSError("Driver did not reattach")
+
+        for item in (patch.object(main, "settings_session", session), patch.object(main.time, "sleep")):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def send(self, data):
+        kind = "Trigger" if data[2] in (9, 10) else "Dead zone"
+        key = kind, data[4]
+        if data[2] in (10, 12):
+            self.state[key] = data[5:7]
+            self.writes.append(key)
+            if self.lose_reply == key:
+                raise TimeoutError("No matching interrupt reply")
+            return bytes(59)
+        return self.state[key] + bytes(57)
+
+    def save(self, *changes, transport="usb"):
+        return self.main.save_analog([list(c) for c in changes], transport)
+
+    def test_one_session_for_all_changes(self):
+        records = self.save(("Left Trigger", [5, 80], "0000"), ("Right Trigger", [10, 90], "0000"), ("Left Dead zone", [10], "00ff"))
+        self.assertEqual({k: r["values"] for k, r in records.items()},
+                         {"Left Trigger": [5, 80], "Right Trigger": [10, 90], "Left Dead zone": [10]})
+        self.assertEqual({r["transport"] for r in records.values()}, {"usb"})
+        self.assertEqual((len(self.sessions), len(self.writes)), (1, 3))
+
+    def test_a_stale_record_stops_the_rest(self):
+        with self.assertRaisesRegex(ValueError, "Setting changed"):
+            self.save(("Left Trigger", [5, 80], "0000"), ("Right Trigger", [10, 90], "0101"), ("Left Dead zone", [10], "00ff"))
+        self.assertEqual(self.writes, [("Trigger", 3)])
+
+    def test_a_failed_handback_is_confirmed_once_without_rewriting(self):
+        self.fail_exit = True
+        records = self.save(("Left Trigger", [5, 80], "0000"), ("Left Dead zone", [10], "00ff"))
+        self.assertEqual(records["Left Dead zone"]["values"], [10])
+        self.assertEqual((len(self.sessions), len(self.writes)), (2, 2))
+
+    def test_an_unanswered_set_is_reported_and_not_resent(self):
+        self.lose_reply = "Trigger", 3
+        with self.assertRaisesRegex(OSError, "Write unverified"):
+            self.save(("Left Trigger", [5, 80], "0000"), ("Left Dead zone", [10], "00ff"))
+        self.assertEqual((len(self.sessions), self.writes), (1, [("Trigger", 3)]))
+
+    def test_other_records_and_connections_are_refused(self):
+        good = ("Left Trigger", [5, 80], "0000")
+        for changes in ([], [("Map Y1", ["A"], "")], [("Button layout", ["Swapped"], "01")], [good, good], [("Left Trigger", None, "")]):
+            with self.assertRaises(ValueError):
+                self.save(*changes)
+        with self.assertRaises(ValueError):
+            self.save(good, transport="auto")
+        self.assertEqual(self.sessions, [])

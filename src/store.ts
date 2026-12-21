@@ -46,6 +46,7 @@ export const rpc = {
   change: callable<[string, string], string>("change"),
   firmwarePanel: callable<[string], Record<string, FirmwareRecord>>("firmware_panel"),
   firmware: callable<[string, Values | null, string, string], FirmwareRecord>("firmware"),
+  analog: callable<[[string, Values, string][], string], Record<string, FirmwareRecord>>("analog"),
   thermal: callable<[string | null, string], string>("thermal"),
   cooling: callable<[number[] | null, number[]], Fan>("cooling"),
   telemetry: callable<[], Telemetry>("telemetry"),
