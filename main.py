@@ -682,8 +682,8 @@ def extra():
             rows.append(dict(id=key,label=label,value=str(offset),section="Boost",
                              options=[str(c) for c in boost.CHOICES]))
     node = pad.source(SYS)
-    if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped":
-        rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,
+    if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped" or RELAY.error:
+        rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,error=RELAY.error,
                          section="Input",options=["Start","Stop","Reset"]))
         for k,opts in pad.options().items():
             rows.append(dict(id="soft/"+k,label=k,value=RELAY.cfg[k],options=opts,
@@ -734,11 +734,12 @@ def update(key,value):
             RELAY.start(node)
         elif value in ("Stop","Reset"):
             RELAY.close()
+            RELAY.error = ""
             if value=="Reset":
                 RELAY.cfg = {k:v[0] for k,v in pad.options().items()}
         else:
             raise ValueError("Invalid relay command")
-        return RELAY.status
+        return ""
     if key.startswith("soft/"):
         name = key[5:]
         if value not in pad.options().get(name,[]):

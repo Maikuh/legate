@@ -7,6 +7,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 ### Fixed
 
 - Saving a preference no longer follows links planted in the settings folder, and a damaged preferences file no longer breaks the panel.
+- After the virtual gamepad stopped with an error, _Windows mode_ refused to switch until Legate was restarted.
 
 ## [0.5.0] - 2026-12-21
 

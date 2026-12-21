@@ -23,7 +23,7 @@ export function Virtual({ rows }: { rows: Setting[] }) {
   if (!relay) return null;
   const locked = !!busy;
   const active = relay.value === "Active";
-  if (!virtualOpen && !active) {
+  if (!virtualOpen && !active && !relay.error) {
     return (
       <PanelSection title="Virtual gamepad">
         <PanelSectionRow>
@@ -48,8 +48,8 @@ export function Virtual({ rows }: { rows: Setting[] }) {
             description={
               active
                 ? "Hold View + Menu for 2 seconds to release the controller."
-                : relay.value.startsWith("Stopped ·")
-                  ? relay.value.slice(10)
+                : relay.error
+                  ? `Stopped: ${relay.error}`
                   : "Experimental. Routes the pad through a virtual gamepad without rumble."
             }
             onChange={(on) => changeSetting("relay", on ? "Start" : "Stop")}

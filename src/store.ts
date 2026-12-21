@@ -10,6 +10,7 @@ export type Setting = {
   section?: string;
   actions?: string[];
   platform?: string | null;
+  error?: string;
 };
 export type Values = (string | number)[];
 export type FirmwareRecord = { values: Values; token: string; transport: string; readonly?: boolean; rear?: boolean };

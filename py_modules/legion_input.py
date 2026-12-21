@@ -98,6 +98,7 @@ class Relay:
         self.worker = None
         self.stop = threading.Event()
         self.status = "Stopped"
+        self.error = ""
 
     def close(self):
         self.stop.set()
@@ -110,6 +111,7 @@ class Relay:
         self.close()
         self.stop.clear()
         self.status = "Starting"
+        self.error = ""
         ready = threading.Event()
         self.worker = threading.Thread(target=self.run,args=(node,ready),daemon=True)
         self.worker.start()
@@ -117,7 +119,7 @@ class Relay:
             self.close()
             raise RuntimeError("Input startup timed out")
         if self.status!="Active":
-            raise RuntimeError(self.status)
+            raise RuntimeError(self.error or "Input worker stopped")
 
     def run(self,node,ready):
         try:
@@ -140,10 +142,10 @@ class Relay:
                 self.status = "Active"
                 ready.set()
                 self.stream(fd,dst.fileno(),keys,axes)
-            self.status = "Stopped"
         except Exception as exc:
-            self.status = "Stopped · "+str(exc)
+            self.error = str(exc) or type(exc).__name__
         finally:
+            self.status = "Stopped"
             ready.set()
 
     def stream(self,fd,dst,keys=None,axes=None):
