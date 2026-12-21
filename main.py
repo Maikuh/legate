@@ -19,6 +19,7 @@ import logging
 import secrets
 import stat
 import time
+from typing import Any
 
 try:
     import decky
@@ -333,7 +334,7 @@ def controller_mode():
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
+PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
          "fan_custom": [], "boost_slow": 0, "boost_fast": 0}
 
 
@@ -438,9 +439,9 @@ def input_manager(proc=Path("/proc")):
 
 
 # The firmware reloads its default curve at boot. Legion Space replays its saved curve from a settings getter, not at boot.
-RESTORE = {"restored": False, "blocked": False, "note": "", "toast": ""}
+RESTORE: dict[str, Any] = {"restored": False, "blocked": False, "note": "", "toast": ""}
 # Toasts stay queued until the frontend confirms showing them: Steam restarts it without restarting this process.
-TOASTS = {"ready": False, "queue": [], "last_id": 0}
+TOASTS: dict[str, Any] = {"ready": False, "queue": [], "last_id": 0}
 RESTORE_POLL = 10
 
 
@@ -941,8 +942,8 @@ def direct_batch(changes):
                 try:
                     records[name] = native.transaction(send,spec,ACTIONS,values,expected,
                                                        confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
-                except OSError as exc:
-                    if getattr(exc, "written", None):
+                except native.UnverifiedWrite as exc:
+                    if exc.written:
                         written[name] = exc.written
                     raise
                 if values is not None:
@@ -954,8 +955,8 @@ def direct_batch(changes):
         LOG.warning("Confirming %s after: %s", ", ".join(written), exc)
         try:
             return confirm_writes(written)
-        except OSError:
-            raise exc
+        except OSError as confirm_error:
+            raise exc from confirm_error
     if any([record.pop("unconfirmed", False) for record in records.values()]):
         return confirm_writes(written)
     return records

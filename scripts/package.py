@@ -10,6 +10,7 @@ import re
 import sys
 import zipfile
 from pathlib import Path
+from typing import NoReturn
 
 ROOT = Path(__file__).resolve().parent.parent
 PLUGIN = ROOT
@@ -19,7 +20,7 @@ FILES = ["main.py", "plugin.json", "package.json", "dist/index.js", "README.md",
 EPOCH = (1980, 1, 1, 0, 0, 0)
 
 
-def fail(message):
+def fail(message) -> NoReturn:
     sys.exit(f"package: {message}")
 
 
@@ -35,6 +36,10 @@ def check(current, tag):
     bundle = PLUGIN / "dist/index.js"
     if not bundle.exists() or f'version = "{current}"' not in bundle.read_text():
         fail("dist/index.js is missing or stale; run pnpm run build")
+    sources = [PLUGIN / "package.json", PLUGIN / "plugin.json", *(PLUGIN / "src").rglob("*.ts*")]
+    newer = [p.name for p in sources if p.stat().st_mtime > bundle.stat().st_mtime]
+    if newer:
+        fail(f"{', '.join(newer)} changed after dist/index.js was built; run pnpm run build")
 
 
 def archive(current):

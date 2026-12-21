@@ -14,7 +14,7 @@ class Captured(unittest.TestCase):
             ("Map Y1","011c010000000000",["No target returned"]),
         ]:
             spec=n.fields(main.ACTIONS)[name]
-            result=n.transaction(lambda _:bytes.fromhex(raw),spec,main.ACTIONS,None,"")
+            result=n.transaction(lambda _,raw=raw:bytes.fromhex(raw),spec,main.ACTIONS,None,"")
             self.assertEqual(result["values"],shown)
             self.assertEqual(result["token"],raw)
             self.assertEqual(result.get("readonly",False),name in ("Left Curve","Map Y1"))

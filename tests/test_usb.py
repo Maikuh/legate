@@ -1,4 +1,3 @@
-import ctypes as c
 from pathlib import Path
 import tempfile
 import unittest
@@ -164,7 +163,6 @@ class PhysicalPad(unittest.TestCase):
 
     def test_button_loop(self):
         import io, os, struct
-        from contextlib import redirect_stdout
         with tempfile.TemporaryDirectory() as tmp:
             node = Path(tmp)/"event3"
             (node/"device").mkdir(parents=True)
@@ -277,7 +275,7 @@ class ModeCompare(unittest.TestCase):
 
     def test_normal_and_interrupted(self):
         for failure in (None,KeyboardInterrupt,OSError):
-            def sample(root):
+            def sample(root,failure=failure):
                 self.assertEqual(self.mode.read_text().strip(),"windows")
                 if failure:
                     raise failure()

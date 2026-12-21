@@ -218,7 +218,9 @@ def config_header(header):
 
 def raw_window(inputs,pad,prompt,mode_check=None):
     print(prompt,flush=True)
-    counts, reports, buttons = {}, {}, set()
+    counts: dict[tuple, int] = {}
+    reports: dict[tuple, list[bytes]] = {}
+    buttons: set[str] = set()
     start=time.monotonic()
     checked=False
     sampled=[]
@@ -252,7 +254,7 @@ def raw_window(inputs,pad,prompt,mode_check=None):
 
 def raw_sequence(inputs,pad):
     print("Keep still. Hold each button until RELEASE. Counts = rest / hold / release.")
-    repeated={}
+    repeated: dict[tuple, list[set[str]]]={}
     rest=raw_window(inputs,pad,"Release all buttons")
     for key in ("A","Y1","Y2","Y1","A"):
         active=raw_window(inputs,pad,"HOLD "+key+" only")
@@ -278,7 +280,7 @@ def raw_sequence(inputs,pad):
                         repeated.setdefault((key,kind),[]).append(bits)
             print(key,name,str(size)+"B",counts,info)
         rest=released
-    for (key,(name,size,header)),runs in repeated.items():
+    for (key,(name,_,header)),runs in repeated.items():
         if len(runs)==2:
             print(key,"repeated",name,header.hex(" ")," ".join(sorted(runs[0]&runs[1])) or "none")
 
@@ -498,7 +500,7 @@ def rear_phase(fd,pad,prompt,hold,check,output="A"):
     deadline=start+(10 if hold else 6)
     poll=start
     since=None
-    frames=[]
+    frames: list[bytes]=[]
     seen=set()
     while time.monotonic()<deadline:
         now=time.monotonic()
@@ -821,7 +823,7 @@ def main():
     iface,number,bus,address = usb.locate(Path("/sys"))
     print("17ef:61eb",iface.name,"interface",number,"bus",bus,"device",address,flush=True)
     if not opts.probe:
-        return
+        return None
     with usb.session() as send:
         if opts.rb:
             compare_rb(send)
@@ -830,6 +832,7 @@ def main():
     print("usbhid and hidraw restored")
     if opts.buttons:
         watch_buttons()
+    return None
 
 
 if __name__=="__main__":

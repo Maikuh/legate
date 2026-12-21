@@ -79,7 +79,7 @@ def vendor_interface(sys_root, prefix=CONTROLLER):
 
 
 def running(proc_root, names):
-    found = set()
+    found: set[str] = set()
     for proc in proc_root.glob("[0-9]*"):
         # Python daemons such as hhd show up as "python3" in comm, so also check the script name.
         argv = (read(proc / "cmdline") or "").split("\0")[:2]

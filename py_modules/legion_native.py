@@ -148,6 +148,13 @@ def settle(read):
     raise last
 
 
+class UnverifiedWrite(OSError):
+    """`written` holds an acknowledged value, so the caller can confirm it on a fresh connection."""
+    def __init__(self,cause,written):
+        super().__init__("Write unverified. Read again before retrying. "+str(cause))
+        self.written = written
+
+
 def transaction(fd,spec,actions,values,expected,confirm_elsewhere=False):
     """confirm_elsewhere: after an acknowledged SET, skip the in-session readback and
     return the record marked unconfirmed for the caller to verify on a new connection."""
@@ -184,10 +191,7 @@ def transaction(fd,spec,actions,values,expected,confirm_elsewhere=False):
                     raise OSError("Readback mismatch")
                 before = actual
             except Exception as exc:
-                error = OSError("Write unverified. Read again before retrying. "+str(exc))
-                # Lets the caller confirm an acknowledged write on a fresh connection.
-                error.written = after if acknowledged else None
-                raise error from exc
+                raise UnverifiedWrite(exc,after if acknowledged else None) from exc
     return dict(values=display,token=before.hex())
 
 

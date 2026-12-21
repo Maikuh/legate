@@ -165,7 +165,7 @@ class RightGyro(unittest.TestCase):
 
 class ConfirmWrite(unittest.TestCase):
     """direct_config: acknowledged writes are confirmed on a fresh connection, never retried."""
-    def run_with(self, sessions, values=["Standard"], token="02", in_session=True):
+    def run_with(self, sessions, values=("Standard",), token="02", in_session=True):
         import main
         if in_session:
             patcher = patch.object(main, "CONFIRM_ON_NEW_SESSION", set())
@@ -181,7 +181,7 @@ class ConfirmWrite(unittest.TestCase):
             if fail_on_exit:
                 raise OSError("Driver did not reattach")
         with patch.object(main, "settings_session", session), patch.object(main.time, "sleep"):
-            return main.direct_config("Button layout", values, token), opened
+            return main.direct_config("Button layout", list(values), token), opened
 
     def device(self, value, readback_fails=False, ack=0):
         state = {"v": value, "writes": 0, "reads": 0}

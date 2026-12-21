@@ -87,7 +87,7 @@ def rear_mode(root,device,target=None):
                 raise OSError("Incomplete OS mode write")
         stable=0
         readings=[]
-        for sample in range(8):
+        for _ in range(8):
             time.sleep(.3)
             new_path,current=rear_state(root,device)
             if new_path!=path:
@@ -138,6 +138,7 @@ def rear_snapshot(send):
                 raise
             LOG.info("Incomplete GET: %s Retrying reads only.",exc)
             time.sleep(.5*(attempt+1))
+    raise AssertionError("unreachable")
 
 
 def read_rear_once(send):

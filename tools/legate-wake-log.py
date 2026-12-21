@@ -257,6 +257,8 @@ class Watcher:
         self.counts[key] = self.counts.get(key, 0) + amount
 
     def on_hid(self):
+        if self.hid_fd is None:
+            return
         try:
             data = os.read(self.hid_fd, 64)
         except OSError as exc:
@@ -315,6 +317,8 @@ class Watcher:
         self.active[node] = time.monotonic()
 
     def on_kmsg(self):
+        if self.kmsg is None:
+            return
         while True:
             try:
                 record = os.read(self.kmsg, 8192).decode(errors="replace")
