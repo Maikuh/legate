@@ -1,6 +1,6 @@
 {
   "name": "legate",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Legion Go controller, lighting, power and fan settings for Decky Loader",
   "homepage": "https://github.com/Maikuh/legate#readme",
   "bugs": {
