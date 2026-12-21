@@ -23,7 +23,7 @@ const sys = {
   color_rgb: ["Custom color", "0 180 255", "", true],
   "left_handle/imu_enabled": ["Left gyro", "true", "false true"],
   right_gyro: ["Right gyro", "true", "false true"],
-  auto_sleep: ["Sleep after (minutes)", "10", "5 10 15 30 45 60"],
+  auto_sleep: ["Sleep after (minutes)", "10", "5 10 15 30 45 60 0"],
 };
 const rear = {
   "Map Y1": "Unassigned",

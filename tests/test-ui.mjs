@@ -47,7 +47,12 @@ const api = {
     { id: "brightness", label: "Brightness", value: "50", options: ["0", "10", "20", "30", "40", "50"], light: true },
     { id: "left_handle/imu_enabled", label: "Left gyro", value: "true", options: ["false", "true"] },
     { id: "right_gyro", label: "Right gyro", value: "true", options: ["false", "true"] },
-    { id: "auto_sleep", label: "Sleep after (minutes)", value: "10", options: ["5", "10", "15", "30", "45", "60"] },
+    {
+      id: "auto_sleep",
+      label: "Sleep after (minutes)",
+      value: "10",
+      options: ["5", "10", "15", "30", "45", "60", "0"],
+    },
     { id: "color", label: "Color", value: "Ice", options: ["Ice", "Red", "Custom"], light: true },
     { id: "color_rgb", label: "Custom color", value: "0 180 255", options: [], light: true },
     {
@@ -317,6 +322,7 @@ assert.ok(!render().some((e) => e.props.label === "Connection"), "transport pick
 assert.equal(byLabel("Left gyro").type, "ToggleField");
 assert.equal(byLabel("Right gyro").type, "ToggleField");
 assert.equal(byLabel("Sleep after (minutes)").type, "DropdownItem", "uneven minute steps use a dropdown");
+assert.deepEqual(byLabel("Sleep after (minutes)").props.rgOptions.at(-1), { data: "0", label: "Never" });
 assert.equal(byLabel("Firmware").props.description, "MCU 260422a · Left 260310a");
 assert.ok(!titles().includes("Info"), "version row is not a settings section");
 if (!byLabel("Show power and fan settings")) {

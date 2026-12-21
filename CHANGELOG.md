@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- _Sleep after_ has a _Never_ choice that turns off controller auto-sleep, as Legion Space's switch does.
+
 ## [0.4.1] - 2026-12-20
 
 ### Changed

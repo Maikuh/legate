@@ -53,9 +53,8 @@ for side in ("left", "right"):
         side.title() + " alerts", BOOL)
 # hid-lenovo-go (7.3 and master) maps right_handle/imu_enabled to IMU bypass (0x03), not enable (0x05).
 FIELDS["left_handle/imu_enabled"] = ("Left gyro", BOOL)
-# Legion Space offers these minutes. The driver takes 0-255 and has no separate
-# off switch, so 0 is shown only when the controller already reports it.
-SLEEP_MINUTES = ["5", "10", "15", "30", "45", "60"]
+# Legion Space's minutes; its auto-sleep switch turns off by writing 0 to both controllers.
+SLEEP_MINUTES = ["5", "10", "15", "30", "45", "60", "0"]
 
 LIGHT = {
     "enabled": ("Rings", BOOL),

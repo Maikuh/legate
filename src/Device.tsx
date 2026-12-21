@@ -205,6 +205,9 @@ function Color({ row, rgb, busy }: { row: Setting; rgb?: Setting; busy: boolean 
   );
 }
 
+const optionLabel = (row: Setting, value: string) =>
+  row.id === "auto_sleep" && value === "0" ? "Never" : pretty(value);
+
 function Control({ row, busy }: { row: Setting; busy: boolean }) {
   if (isToggle(row)) {
     return (
@@ -241,8 +244,8 @@ function Control({ row, busy }: { row: Setting; busy: boolean }) {
         label={row.label}
         disabled={busy}
         selectedOption={row.value}
-        strDefaultLabel={pretty(row.value)}
-        rgOptions={row.options.map((data) => ({ data, label: pretty(data) }))}
+        strDefaultLabel={optionLabel(row, row.value)}
+        rgOptions={row.options.map((data) => ({ data, label: optionLabel(row, data) }))}
         onChange={({ data }) => {
           if (data !== row.value) void changeSetting(row.id, data);
         }}

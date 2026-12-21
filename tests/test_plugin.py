@@ -48,12 +48,14 @@ class Offline(unittest.TestCase):
         self.file(root+"right_handle/imu_enabled", "true")
         self.file(root+"right_handle/imu_enabled_index", "true false")
         self.assertNotIn("right_handle/imu_enabled", {r["id"] for r in main.snapshot()}, "driver aliases it to bypass")
-        self.assertEqual(rows["auto_sleep"]["options"], main.SLEEP_MINUTES+["0"])
+        self.assertEqual(rows["auto_sleep"]["options"], main.SLEEP_MINUTES)
         self.assertEqual(rows["versions"]["value"], "MCU 260422a · Left 260310a")
         main.write("left_handle/imu_enabled", "false")
         self.assertEqual(gyro.read_text(), "false\n")
         main.write("auto_sleep", "15")
         self.assertEqual((left.read_text(), right.read_text()), ("15\n", "15\n"))
+        main.write("auto_sleep", "0")
+        self.assertEqual((left.read_text(), right.read_text()), ("0\n", "0\n"))
         with self.assertRaises(ValueError):
             main.write("auto_sleep", "7")
 
