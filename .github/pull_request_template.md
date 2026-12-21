@@ -12,7 +12,7 @@
 
 ## Checklist
 
-- [ ] `pnpm exec tsc --noEmit && pnpm run build && node tests/test-ui.mjs && python3 -m unittest` passes
+- [ ] The checks in [CONTRIBUTING.md](https://github.com/Maikuh/legate/blob/main/CONTRIBUTING.md#development-setup) pass
 - [ ] Tests added or updated for backend changes
 - [ ] `CHANGELOG.md` has a line under `## [Unreleased]` for user-visible changes
 - [ ] Docs updated (README, FAN.md, `docs/`) where behaviour changed
