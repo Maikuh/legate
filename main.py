@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import os
 from pathlib import Path
 import sys
@@ -14,6 +14,7 @@ sys.path.pop(0)
 import functools
 import json
 import logging
+import secrets
 import stat
 import time
 
@@ -329,15 +330,33 @@ def read_prefs():
         saved = json.loads(prefs_file().read_text())
     except (OSError, ValueError):
         saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
     return {k: saved[k] if type(saved.get(k)) is type(v) else v for k, v in PREFS.items()}
 
 
 def write_pref(key, value):
     path = prefs_file()
+    data = json.dumps({**read_prefs(), key: value}).encode()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({**read_prefs(), key: value}))
-    temp.replace(path)
+    # The desktop user may own this folder, so root must not follow a link planted in it.
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    temp = f".{path.name}.{secrets.token_hex(8)}"
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(temp, dir_fd=folder)
+            raise
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 KERNEL_PROFILES = {"low-power": "Quiet", "quiet": "Quiet", "balanced": "Balanced",

@@ -4,6 +4,10 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Fixed
+
+- Saving a preference no longer follows links planted in the settings folder, and a damaged preferences file no longer breaks the panel.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added
