@@ -63,7 +63,10 @@ const toast = (body: string) => toaster.toast({ title: "Legate", body });
 // Registered when Decky loads the plugin, so background events (fan curve restored at boot)
 // show as Steam notifications even while the panel is closed.
 export default definePlugin(() => {
-  const listener = addEventListener<[body: string]>("toast", toast);
+  const listener = addEventListener<[id: number, body: string]>("toast", (id, body) => {
+    toast(body);
+    rpc.toastShown(id).catch(() => undefined);
+  });
   rpc
     .frontendReady()
     .then((queued) => queued.forEach(toast))

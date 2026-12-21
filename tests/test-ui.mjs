@@ -34,6 +34,7 @@ const calls = [];
 let boostFast = "0";
 const api = {
   frontend_ready: () => ["Restored your saved fan curve."],
+  toast_shown: () => null,
   settings: () => [
     { id: "rumble_intensity", label: "Rumble", value: "high", options: ["off", "low", "medium", "high"] },
     { id: "enabled", label: "Rings", value: "true", options: ["false", "true"], light: true },
@@ -236,12 +237,13 @@ assert.deepEqual(
   [["Legate", "Restored your saved fan curve."]],
   "toast queued before load is shown",
 );
-listeners.toast("Re-applied your saved curve after the firmware reset it.");
+listeners.toast(7, "Re-applied your saved curve after the firmware reset it.");
 assert.equal(
   toasts.at(-1).body,
   "Re-applied your saved curve after the firmware reset it.",
   "emitted toast is shown while the panel is closed",
 );
+assert.deepEqual(calls.at(-1), ["toast_shown", 7], "a shown toast is confirmed to the backend");
 plugin.onDismount();
 assert.equal(listeners.toast, undefined, "listener removed on unload");
 

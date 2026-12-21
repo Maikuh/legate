@@ -178,6 +178,7 @@ const api = {
       fast > tdp || slow > tdp ? { boost: `Now ${tdp} W TDP, ${slow} W SPPT, ${Math.max(slow, fast)} W FPPT.` } : {};
     return { ...boost, cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) };
   },
+  async toast_shown() {},
   async frontend_ready() {
     return [];
   },

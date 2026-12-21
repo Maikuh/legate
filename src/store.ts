@@ -50,6 +50,7 @@ export const rpc = {
   cooling: callable<[number[] | null, number[]], Fan>("cooling"),
   telemetry: callable<[], Telemetry>("telemetry"),
   battery: callable<[], Battery>("battery"),
+  toastShown: callable<[number], void>("toast_shown"),
   frontendReady: callable<[], string[]>("frontend_ready"),
 };
 

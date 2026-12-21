@@ -234,14 +234,18 @@ class Offline(unittest.TestCase):
         class Decky:
             async def emit(self, event, *args):
                 emitted.append((event, *args))
-        with patch.dict(main.TOASTS, {"ready": False, "queue": []}), patch.object(main, "decky", Decky()):
+        with patch.dict(main.TOASTS, {"ready": False, "queue": [], "last_id": 0}), patch.object(main, "decky", Decky()):
             for n in range(5):
                 asyncio.run(main.notify(f"toast {n}"))
             self.assertEqual(emitted, [], "nothing is emitted before the frontend loads")
             self.assertEqual(asyncio.run(main.Plugin().frontend_ready()), ["toast 2", "toast 3", "toast 4"])
             self.assertEqual(main.TOASTS["queue"], [])
             asyncio.run(main.notify("Restored your saved fan curve."))
-            self.assertEqual(emitted, [("toast", "Restored your saved fan curve.")])
+            self.assertEqual(emitted, [("toast", 6, "Restored your saved fan curve.")])
+            asyncio.run(main.Plugin().toast_shown(6))
+            self.assertEqual(main.TOASTS["queue"], [])
+            asyncio.run(main.notify("lost while Steam restarted"))
+            self.assertEqual(asyncio.run(main.Plugin().frontend_ready()), ["lost while Steam restarted"])
 
     def test_restore_step_raises_a_toast_only_for_writes(self):
         firmware=[5,5,5,10,30,55,70,85,100,115]

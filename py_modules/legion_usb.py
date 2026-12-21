@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import select
 import sys
+import threading
 import time
 
 P, I = c.c_void_p, c.c_int
@@ -15,6 +16,24 @@ TARGETS = dict(zip([0,*range(3,17),*range(18,26),35,36],
 SOURCES = {**TARGETS,28:"Y1",29:"Y2",30:"Y3",32:"M1",33:"M2",34:"M3"}
 LEFT = {3,4,5,6,7,13,14,15,16,22,23,28,29,35,36}
 REQUESTED = [28,29,30,33,34,18,19]
+
+
+# Set once when the plugin unloads.
+STOPPING = threading.Event()
+SETTLE_MINIMUM = 1
+
+
+def checkpoint():
+    if STOPPING.is_set():
+        raise OSError("Interrupted because Legate is stopping. Read the controller again.")
+
+
+def settle(seconds):
+    """Waits for the driver after a rebind. Unloading shortens it, but its setup still needs a moment."""
+    for step in range(round(seconds*10)):
+        if STOPPING.is_set() and step>=SETTLE_MINIMUM*10:
+            return
+        time.sleep(.1)
 
 
 def queries(extended=False):
@@ -939,7 +958,7 @@ def rear_session(root,device):
             yield send
     finally:
         # Also wait on the error path, before trying to undo a temporary mapping.
-        time.sleep(2)
+        settle(2)
 
 
 def rear_round(root,device,original,key,checkpoint=lambda:None):

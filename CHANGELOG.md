@@ -4,10 +4,17 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+
+- Legate no longer checks the power limits every two seconds while boost is off.
+
 ### Fixed
 
 - Saving a preference no longer follows links planted in the settings folder, and a damaged preferences file no longer breaks the panel.
 - After the virtual gamepad stopped with an error, _Windows mode_ refused to switch until Legate was restarted.
+- Notifications raised while Steam restarts its interface are shown once it is back.
+- Closing or updating Legate during a controller read or write now cuts it short and hands the controller back, instead of risking Decky killing it halfway.
+- An unexpected error no longer stops _Restore my curve at startup_, _Restore brightness after sleep_ or boost until Legate restarts.
 
 ## [0.5.0] - 2026-12-21
 

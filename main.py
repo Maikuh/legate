@@ -423,8 +423,8 @@ def input_manager(proc=Path("/proc")):
 
 # The firmware reloads its default curve at boot. Legion Space replays its saved curve from a settings getter, not at boot.
 RESTORE = {"restored": False, "blocked": False, "note": "", "toast": ""}
-# Toasts raised before the frontend has loaded wait here until it asks for them.
-TOASTS = {"ready": False, "queue": []}
+# Toasts stay queued until the frontend confirms showing them: Steam restarts it without restarting this process.
+TOASTS = {"ready": False, "queue": [], "last_id": 0}
 RESTORE_POLL = 10
 
 
@@ -474,24 +474,39 @@ def restore_step():
 
 
 async def notify(body):
+    TOASTS["last_id"] += 1
+    TOASTS["queue"] = (TOASTS["queue"] + [[TOASTS["last_id"], body]])[-3:]
     if TOASTS["ready"] and decky:
-        await decky.emit("toast", body)
-    else:
-        TOASTS["queue"] = (TOASTS["queue"] + [body])[-3:]
+        await decky.emit("toast", TOASTS["last_id"], body)
+
+
+async def forever(name, check, wait):
+    """Repeats a background check; no failure may end it, and a repeating one is logged once."""
+    logged_error = None
+    while True:
+        try:
+            await check()
+            logged_error = None
+        except Exception as exc:
+            if repr(exc) != logged_error:
+                expected = isinstance(exc, (OSError, ValueError))
+                LOG.warning("%s check failed: %s", name, exc, exc_info=not expected)
+            logged_error = repr(exc)
+        await wait()
+
+
+async def restore_check():
+    if RESTORE["blocked"] or not fan.available(SYS):
+        return
+    async with LOCK:
+        await asyncio.to_thread(restore_step)
+    if RESTORE["toast"]:
+        body, RESTORE["toast"] = RESTORE["toast"], ""
+        await notify(body)
 
 
 async def restore_loop():
-    while True:
-        if not RESTORE["blocked"] and fan.available(SYS):
-            async with LOCK:
-                try:
-                    await asyncio.to_thread(restore_step)
-                except (OSError, ValueError) as exc:
-                    LOG.warning("Fan restore check failed: %s", exc)
-            if RESTORE["toast"]:
-                body, RESTORE["toast"] = RESTORE["toast"], ""
-                await notify(body)
-        await asyncio.sleep(RESTORE_POLL)
+    await forever("Fan restore", restore_check, lambda: asyncio.sleep(RESTORE_POLL))
 
 
 BOOST = boost.Boost()
@@ -503,15 +518,26 @@ def boost_offsets():
     return [prefs[key] if prefs[key] in boost.CHOICES else 0 for key in ("boost_slow", "boost_fast")]
 
 
-async def boost_loop():
-    while True:
-        async with LOCK:
-            try:
-                if boost.supported(SYS):
-                    await asyncio.to_thread(BOOST.step, SYS, *boost_offsets())
-            except (OSError, ValueError) as exc:
-                LOG.warning("Boost check failed: %s", exc)
+# Set when a boost setting changes, so the loop can sleep while boost is off.
+BOOST_WAKE = asyncio.Event()
+
+
+async def boost_check():
+    async with LOCK:
+        if boost.supported(SYS):
+            await asyncio.to_thread(BOOST.step, SYS, *boost_offsets())
+
+
+async def boost_wait():
+    if any(boost_offsets()) or BOOST.own:
         await asyncio.sleep(BOOST_POLL)
+    else:
+        BOOST_WAKE.clear()
+        await BOOST_WAKE.wait()
+
+
+async def boost_loop():
+    await forever("Boost", boost_check, boost_wait)
 
 
 RING_LED = "class/leds/go:rgb:joystick_rings"
@@ -631,12 +657,8 @@ def ring_step():
 
 async def ring_loop():
     # Not under LOCK: panel calls hold it for seconds, and a missed poll can miss the brightness before Steam's fade.
-    while True:
-        try:
-            await asyncio.to_thread(ring_step)
-        except (OSError, ValueError) as exc:
-            LOG.warning("Ring brightness check failed: %s", exc)
-        await asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL)
+    await forever("Ring brightness", lambda: asyncio.to_thread(ring_step),
+                  lambda: asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL))
 
 
 def extra():
@@ -775,7 +797,7 @@ def settings_session():
     finally:
         if claimed and previous is not None:
             try:
-                time.sleep(2)
+                legion_usb.settle(2)
                 path,mode=controller_mode()
                 if (path.parent.parent,legion_usb.locate(SYS)[2:])!=previous:
                     raise ValueError("Controller changed")
@@ -807,12 +829,14 @@ def edit_rear(key,values,expected):
             if "01"+before[key].hex()!=expected:
                 raise ValueError("Mapping changed. Refresh before editing.")
             legion_usb.backup_rows(before)
+            legion_usb.checkpoint()
             if legion_usb.rear_snapshot(send)!=before:
                 raise ValueError("Mappings changed during setup. No write.")
             wanted={**before,key:legion_usb.rear_row(key,target)}
             legion_usb.rear_write(send,key,target)
             if legion_usb.rear_snapshot(send)!=wanted:
                 raise OSError("Unexpected mapping readback. Refresh before retrying.")
+        legion_usb.checkpoint()
         with legion_usb.rear_session(SYS,device) as send:
             if legion_usb.rear_snapshot(send)!=wanted:
                 raise OSError("Mappings changed after reconnect. Refresh before retrying.")
@@ -827,6 +851,7 @@ CONFIRM_ON_NEW_SESSION = {"Layout"}
 
 
 def confirm_write(name, spec, written):
+    legion_usb.checkpoint()
     time.sleep(1)
     with settings_session() as send:
         record = native.transaction(send,spec,ACTIONS,None,"")
@@ -887,6 +912,7 @@ def read_firmware_panel(mode):
         records = {}
         timeouts = 0
         for name,spec in fields.items():
+            legion_usb.checkpoint()
             try:
                 if send is None:
                     record = native.configure(SYS,ACTIONS,name,None,"")
@@ -935,15 +961,20 @@ class Plugin:
         self.boost = asyncio.create_task(boost_loop())
 
     async def _unload(self):
-        for task in (getattr(self, "restore", None), getattr(self, "rings", None), getattr(self, "boost", None)):
-            if task:
-                task.cancel()
-        async with LOCK:
-            RELAY.close()
+        # Decky kills the process 5 s after asking it to stop, so a running controller operation is cut short.
+        legion_usb.STOPPING.set()
+        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "boost")) if t]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        # Neither step needs LOCK, and one failing must not skip the other.
+        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close)):
             try:
-                await asyncio.to_thread(BOOST.close, SYS)
-            except (OSError, ValueError) as exc:
-                LOG.warning("Boost not reset on unload: %s", exc)
+                await asyncio.to_thread(close)
+            except Exception as exc:
+                LOG.warning("%s not released on unload: %s", name, exc)
+        async with LOCK:
+            pass
 
     @logged
     async def firmware_panel(self, mode):
@@ -978,10 +1009,14 @@ class Plugin:
 
     @logged
     async def frontend_ready(self):
-        """Called when the frontend loads: hands over queued toasts and lets later ones be emitted."""
+        """Called when the frontend loads: hands over toasts it has not shown and lets later ones be emitted."""
         queued, TOASTS["queue"] = TOASTS["queue"], []
         TOASTS["ready"] = True
-        return queued
+        return [body for _, body in queued]
+
+    @logged
+    async def toast_shown(self, toast_id):
+        TOASTS["queue"] = [item for item in TOASTS["queue"] if item[0] != toast_id]
 
     @logged
     async def telemetry(self):
@@ -1007,4 +1042,8 @@ class Plugin:
     @logged
     async def change(self, key, value):
         async with LOCK:
-            return await asyncio.to_thread(update, key, value)
+            try:
+                return await asyncio.to_thread(update, key, value)
+            finally:
+                if key in ("boost_slow", "boost_fast"):
+                    BOOST_WAKE.set()
