@@ -659,7 +659,7 @@ def extra():
                          section="Cooling",options=list(fan.MODES.values()),
                          platform=kernel_profile()))
     if boost.supported(SYS):
-        for key, label, offset in zip(("boost_slow", "boost_fast"), ("Slow boost", "Fast boost"), boost_offsets()):
+        for key, label, offset in zip(("boost_slow", "boost_fast"), ("Slow boost (SPPT)", "Fast boost (FPPT)"), boost_offsets()):
             rows.append(dict(id=key,label=label,value=str(offset),section="Boost",
                              options=[str(c) for c in boost.CHOICES]))
     node = pad.source(SYS)

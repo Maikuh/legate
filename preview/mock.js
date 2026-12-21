@@ -23,8 +23,8 @@ const sys = {
   color_rgb: ["Custom color", "0 180 255", "", true],
   "left_handle/imu_enabled": ["Left gyro", "true", "false true"],
   right_gyro: ["Right gyro", "true", "false true"],
-  boost_slow: ["Slow boost", "0", "0 3 5 10"],
-  boost_fast: ["Fast boost", "5", "0 3 5 10"],
+  boost_slow: ["Slow boost (SPPT)", "0", "0 3 5 10"],
+  boost_fast: ["Fast boost (FPPT)", "5", "0 3 5 10"],
   auto_sleep: ["Sleep after (minutes)", "10", "5 10 15 30 45 60 0"],
 };
 const rear = {
@@ -175,9 +175,7 @@ const api = {
     const tdp = 15;
     const [slow, fast] = [sys.boost_slow, sys.boost_fast].map(([, offset]) => tdp + Number(offset));
     const boost =
-      fast > tdp || slow > tdp
-        ? { boost: `Now ${tdp} W sustained, ${slow} W slow, ${Math.max(slow, fast)} W fast.` }
-        : {};
+      fast > tdp || slow > tdp ? { boost: `Now ${tdp} W TDP, ${slow} W SPPT, ${Math.max(slow, fast)} W FPPT.` } : {};
     return { ...boost, cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) };
   },
   async frontend_ready() {

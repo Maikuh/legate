@@ -59,7 +59,7 @@ class Headroom(unittest.TestCase):
 
     def test_follows_steam_and_never_writes_the_tdp(self):
         self.assertEqual(self.step(5, 10), (15, 20, 25))
-        self.assertIn("20 W slow, 25 W fast", self.boost.note)
+        self.assertIn("20 W SPPT, 25 W FPPT", self.boost.note)
         self.steam(8)
         self.assertEqual(self.step(5, 10), (8, 13, 18))
         tdp = self.root / boost.ATTRIBUTES / TDP / "current_value"
@@ -146,6 +146,8 @@ class Headroom(unittest.TestCase):
 
     def test_settings_rows_and_changes(self):
         rows = {r["id"]: r for r in main.extra()}
+        self.assertEqual((rows["boost_slow"]["label"], rows["boost_fast"]["label"]),
+                         ("Slow boost (SPPT)", "Fast boost (FPPT)"))
         self.assertEqual((rows["boost_slow"]["value"], rows["boost_fast"]["value"]), ("0", "0"))
         main.update("boost_fast", "10")
         self.assertEqual(boost.current(self.root), (15, 15, 25))

@@ -224,7 +224,7 @@ function Restore({ row, busy }: { row?: Setting; busy: boolean }) {
 }
 
 const BOOST_HELP: Record<string, string> = {
-  boost_slow: "Lets power stay above Steam's TDP for at least half a minute. More heat and battery use.",
+  boost_slow: "Works like a higher TDP: power can stay above Steam's limit for minutes. More heat and battery use.",
   boost_fast: "Lets short bursts go above Steam's TDP. Never lower than slow boost.",
 };
 

@@ -108,7 +108,7 @@ class Boost:
                 return
         self.failures = 0
         self.own = {wanted} if wanted_on else set()
-        self.note = f"Now {wanted[0]} W sustained, {wanted[1]} W slow, {wanted[2]} W fast." if wanted_on else ""
+        self.note = f"Now {wanted[0]} W TDP, {wanted[1]} W SPPT, {wanted[2]} W FPPT." if wanted_on else ""
 
     @staticmethod
     def _replaceable(sys, limits, own):

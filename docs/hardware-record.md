@@ -115,6 +115,8 @@ Measured 2026-12-21 with a stand-alone script, before the feature existed, on BI
 
 Package power (RAPL); `amdgpu` agreed within 1 W on the averages. Bursts reach FPPT and then settle at SPPT. Power did not return to SPL within the 30 s.
 
+One 5-minute load at 15/25/30 W on the same setup: 26.6 W over the first 15 s, 25.0 W until about 150 s, then a slow fall to 23.1 W over the last 30 s. It never came near the 15 W SPL. Temperature was not logged, so whether the fall comes from SPL averaging or a thermal limit is unknown.
+
 ## Known gaps
 
 Open questions, roughly in order of value:
@@ -125,7 +127,7 @@ Open questions, roughly in order of value:
 - Durable, device-bound recovery records for interrupted mapping writes, instead of the plugin's plaintext row snapshots in `/var/tmp`.
 - A guided analog capture (raw and evdev, neutral, range, monotonicity) before trusting trigger and stick writes beyond readback.
 - Stock SteamOS, other kernels and firmware, and behaviour after OS updates, sleep, reconnect and reboot.
-- Whether power falls back to the sustained limit under a load longer than 30 s with _Slow boost_, and the boost controls themselves in Game Mode.
+- The boost controls in Game Mode: following Steam's slider, and returning to flat limits when turned off.
 - Gyro as device and IMU bypass are understood but deliberately not exposed.
 
 ## Hardware testing approach

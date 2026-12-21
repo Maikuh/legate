@@ -6,7 +6,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
-- _Slow boost_ and _Fast boost_ under Cooling let power go 3, 5 or 10 W above the TDP limit set in Steam, which otherwise caps boost at the TDP. Off by default; expect more heat and battery use.
+- _Slow boost (SPPT)_ and _Fast boost (FPPT)_ under Cooling let power go 3, 5 or 10 W above the TDP limit set in Steam, which otherwise caps boost at the TDP. Slow boost can hold for minutes, so it works like a higher TDP; Fast boost is for short bursts. Off by default; expect more heat and battery use.
 - _Sleep after_ has a _Never_ choice that turns off controller auto-sleep, as Legion Space's switch does.
 
 ## [0.4.1] - 2026-12-20
