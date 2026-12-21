@@ -26,7 +26,13 @@ function Panel() {
       />
       <Device rows={rows} />
       <Battery />
-      <Cooling row={find("fan")} full={find("full_speed")} restore={find("pref/fan_restore")} />
+      <Cooling
+        row={find("fan")}
+        full={find("full_speed")}
+        restore={find("pref/fan_restore")}
+        slowBoost={find("boost_slow")}
+        fastBoost={find("boost_fast")}
+      />
       <Virtual rows={rows} />
       <PanelSection>
         {note && (

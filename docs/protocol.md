@@ -125,5 +125,5 @@ From `LegionSetting.dll` `SettingCustomize::SetPowerLampEffectState` (`setPowerL
 
 ## Kernel interfaces worth knowing
 
-- `lenovo-wmi-other` exposes CPU power limits under `/sys/class/firmware-attributes/lenovo-wmi-other-0/attributes/` (`ppt_pl1_spl`, `ppt_pl2_sppt`, `ppt_pl3_fppt`, `ppt_cpu_cl`). Legate does not touch them; Steam's TDP control is the likely owner. Its fan hwmon only registers when the firmware reports fan capability data, which the test unit's firmware does not.
+- `lenovo-wmi-other` exposes CPU power limits under `/sys/class/firmware-attributes/lenovo-wmi-other-0/attributes/` (`ppt_pl1_spl`, `ppt_pl2_sppt`, `ppt_pl3_fppt`, `ppt_cpu_cl`). Writes are refused outside the Custom profile. Steam owns the TDP; Legate only raises SPPT and FPPT (see [architecture.md](architecture.md#power-limit-ownership)). Its fan hwmon only registers when the firmware reports fan capability data, which the test unit's firmware does not.
 - `hid-lenovo-go` command handling: `id 00` with `GET_VERSION_DATA 02`, `GET/SET_FEATURE_STATUS 03/04`, `GET/SET_MOTOR_CFG 05/06`, `GET/SET_DPI_CFG 07/08`, `SET_TRIGGER_CFG 0a`, `SET_JOYSTICK_CFG 0c`, `SET_GYRO_CFG 0e`, `GET/SET_RGB_CFG 0f/10`, `GET_DEVICE_STATUS a0`. Replies to anything else are dropped before hidraw.

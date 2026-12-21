@@ -13,7 +13,14 @@ export type Setting = {
 };
 export type Values = (string | number)[];
 export type FirmwareRecord = { values: Values; token: string; transport: string; readonly?: boolean; rear?: boolean };
-export type Telemetry = { cpu?: number; fan?: number; profile?: string; kernel?: string; restore?: string };
+export type Telemetry = {
+  cpu?: number;
+  fan?: number;
+  profile?: string;
+  kernel?: string;
+  restore?: string;
+  boost?: string;
+};
 export type Battery = {
   capacity?: number;
   status?: string;

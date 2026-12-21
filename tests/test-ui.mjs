@@ -31,6 +31,7 @@ const record = (name) =>
     ? { values: [rear[name]], token: token(name, [rear[name]]), transport: "usb", rear: true }
     : { values: analog[name], token: token(name, analog[name]), transport: "usb" };
 const calls = [];
+let boostFast = "0";
 const api = {
   frontend_ready: () => ["Restored your saved fan curve."],
   settings: () => [
@@ -73,6 +74,8 @@ const api = {
     },
     { id: "firmware", label: "Controller firmware", value: "", section: "Firmware", options: [], actions: ACTIONS },
     { id: "full_speed", label: "Full fan speed", value: "false", section: "Cooling", options: ["false", "true"] },
+    { id: "boost_slow", label: "Slow boost", value: "0", section: "Boost", options: ["0", "3", "5", "10"] },
+    { id: "boost_fast", label: "Fast boost", value: boostFast, section: "Boost", options: ["0", "3", "5", "10"] },
     {
       id: "fan",
       label: "Fan curve",
@@ -107,6 +110,7 @@ const api = {
   ],
   change: (id, value) => {
     if (id === "effect") effect = value;
+    if (id === "boost_fast") boostFast = value;
     if (id === "controller_os") mode = value;
     if (id === "pref/auto_load") autoLoad = value === "true";
     if (id === "pref/fan_restore") fanRestore = value === "true";
@@ -128,6 +132,7 @@ const api = {
     fan: 3300,
     profile: firmwareProfile,
     kernel: kernelProfile,
+    ...(boostFast === "0" ? {} : { boost: "Now 15 W sustained, 15 W slow, 20 W fast." }),
     ...(fanRestore ? { restore: "Restored your saved fan curve." } : {}),
   }),
   cooling: (points) => (
@@ -340,6 +345,15 @@ await byLabel("Restore my curve at startup").props.onChange(true);
 await flush();
 assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "pref/fan_restore", "true"]);
 assert.equal(byLabel("Power profile").props.children, "Custom");
+assert.deepEqual(
+  byLabel("Slow boost").props.rgOptions.map((o) => o.label),
+  ["Off", "TDP + 3 W", "TDP + 5 W", "TDP + 10 W"],
+);
+assert.equal(byLabel("Fast boost").props.selectedOption, "0", "boost is off by default");
+byLabel("Fast boost").props.onChange({ data: "5" });
+await flush();
+assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "boost_fast", "5"]);
+assert.equal(byLabel("Fast boost").props.selectedOption, "5");
 assert.deepEqual(
   calls.filter((c) => c[0] === "thermal").at(-1),
   ["thermal", null, ""],

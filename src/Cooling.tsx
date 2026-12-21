@@ -223,15 +223,62 @@ function Restore({ row, busy }: { row?: Setting; busy: boolean }) {
   );
 }
 
+const BOOST_HELP: Record<string, string> = {
+  boost_slow: "Lets power stay above Steam's TDP for at least half a minute. More heat and battery use.",
+  boost_fast: "Lets short bursts go above Steam's TDP. Never lower than slow boost.",
+};
+
+function Boost({ slow, fast, busy }: { slow?: Setting; fast?: Setting; busy: boolean }) {
+  const { telemetry } = useStore();
+  const rows = [slow, fast].filter((r): r is Setting => !!r);
+  if (!rows.length) return null;
+  return (
+    <>
+      {rows.map((row) => (
+        <PanelSectionRow key={row.id}>
+          <DropdownItem
+            label={row.label}
+            disabled={busy}
+            description={BOOST_HELP[row.id]}
+            selectedOption={row.value}
+            rgOptions={row.options.map((data) => ({ data, label: data === "0" ? "Off" : `TDP + ${data} W` }))}
+            onChange={({ data }) => {
+              if (data !== row.value) void changeSetting(row.id, data);
+            }}
+          />
+        </PanelSectionRow>
+      ))}
+      {telemetry.boost && (
+        <PanelSectionRow>
+          <Field description={telemetry.boost} />
+        </PanelSectionRow>
+      )}
+    </>
+  );
+}
+
 // The system names Lenovo's Quiet mode low-power.
 const named = (p: string) => (p === "Quiet" ? "Low power" : p);
 
-export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting; restore?: Setting }) {
+export function Cooling({
+  row,
+  full,
+  restore,
+  slowBoost,
+  fastBoost,
+}: {
+  row?: Setting;
+  full?: Setting;
+  restore?: Setting;
+  slowBoost?: Setting;
+  fastBoost?: Setting;
+}) {
   const { busy, coolingOpen, profile, fan, coolingNote, telemetry } = useStore();
   useTelemetry(!!row && coolingOpen);
   if (!row) return null;
   const locked = !!busy;
   const managed = row.platform ?? undefined;
+  const boost = <Boost slow={slowBoost} fast={fastBoost} busy={locked} />;
   const open = () => {
     update({ coolingOpen: true });
     if (row.value !== "Missing") void readProfile();
@@ -251,8 +298,9 @@ export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting;
     return (
       <PanelSection title="Cooling">
         <Readout />
+        {boost}
         <PanelSectionRow>
-          <Field description="Needs the acpi_call kernel module (/proc/acpi/call). See FAN.md. No BIOS change required." />
+          <Field description="Fan controls need the acpi_call kernel module (/proc/acpi/call). See FAN.md. No BIOS change required." />
         </PanelSectionRow>
       </PanelSection>
     );
@@ -279,6 +327,7 @@ export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting;
             {named(live)}
           </Field>
         </PanelSectionRow>
+        {boost}
         {live === "Custom" && !fan && (
           <PanelSectionRow>
             <ButtonItem layout="below" disabled={locked} onClick={() => fanTable(null)}>
@@ -314,6 +363,7 @@ export function Cooling({ row, full, restore }: { row?: Setting; full?: Setting;
           />
         </PanelSectionRow>
       )}
+      {boost}
       {profile === "Custom" && !fan && (
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={locked} onClick={() => fanTable(null)}>

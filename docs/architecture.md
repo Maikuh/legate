@@ -6,7 +6,7 @@ How Legate is put together and the rules the code follows. Wire formats are in [
 
 Legate is a Decky plugin with controller, lighting, power and fan settings for the original Legion Go (83E1) on SteamOS-style Linux, modelled on what Legion Space offers. It favours the stock kernel, native firmware settings and minimal setup.
 
-- In scope: lighting, vibration, touchpad, gyro, sleep timer, rear-button mapping, trigger travel, stick dead zones and curves, button layout, power-button light, charge limit, fan profile and curve.
+- In scope: lighting, vibration, touchpad, gyro, sleep timer, rear-button mapping, trigger travel, stick dead zones and curves, button layout, power-button light, charge limit, fan profile and curve, boost headroom.
 - Out of scope: game launcher, resolution and frame limiting, BIOS settings (including UMA frame buffer), firmware updates, Go S and Go 2.
 - The optional virtual gamepad is a fallback for software remapping. Native settings never depend on it.
 - The implementation is independent of Legion Space's binaries. They were only analysed to learn the protocol; the decompiled output and research notes stay with the maintainer, not in this repository.
@@ -20,6 +20,7 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 | `py_modules/legion_usb.py`                                          | Direct USB transport (libusb through ctypes), rear-mapping table operations, OS mode handling. Also a diagnostic CLI (`sudo python3 py_modules/legion_usb.py --help`). |
 | `py_modules/legion_fan.py`                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                         |
 | `py_modules/legion_power.py`                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                              |
+| `py_modules/legion_boost.py`                                        | Boost headroom above Steam's TDP limit.                                                                                                                                |
 | `py_modules/legion_input.py`                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                           |
 | `src/store.ts`                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                           |
 | `src/index.tsx`                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                         |
@@ -38,6 +39,7 @@ The backend prefers kernel interfaces and only falls back to talking to the hard
 | Battery `charge_types`                                               | Charge limit when the kernel offers `Long_Life`.                                                                                      |
 | `/sys/class/platform-profile/` (`lenovo-wmi-gamezone`)               | Power profile when the kernel manages it. Read only in Legate.                                                                        |
 | hwmon (`k10temp`, `lenovo_wmi_other`)                                | CPU temperature; fan RPM when the kernel registers it.                                                                                |
+| `lenovo-wmi-other-0` firmware attributes                             | Slow and fast power limits for boost headroom. The sustained limit is read only in Legate.                                            |
 | `/proc/acpi/call` (Lenovo `\_SB.GZFD` methods)                       | Fan table, profile without a kernel owner, power-button lights, full fan speed, charge limit and fan RPM fallbacks. LENOVO 83E1 only. |
 | Legacy `17ef:6182` output reports                                    | Older controller firmware: send-only presets with no readback.                                                                        |
 
@@ -82,9 +84,19 @@ In `hid-lenovo-go` (Linux 7.3 and master) the right controller's `imu_enabled` n
 
 When the kernel exposes a platform profile, power-profiles-daemon and Steam's performance settings own it. Legate then shows the firmware's own mode read-only (what the fan follows), refreshed every 2 s while Cooling is open, and notes when the `lenovo-wmi-gamezone` handler reports something else. It refuses to switch the profile over ACPI so it never fights the system. The legacy `/sys/firmware/acpi/platform_profile` file is only a fallback, because it reads `custom` whenever the registered handlers disagree.
 
+## Power limit ownership
+
+`steamos-manager` owns the TDP. Its device file for the 83E1 uses `lenovo-wmi-other-0` in the Custom profile: each time Steam sets a TDP it writes that value to `ppt_pl1_spl`, `ppt_pl2_sppt` and `ppt_pl3_fppt`, and it reads back only `ppt_pl1_spl` (read from its source, commit `2c51fc82`). Legate therefore never writes `ppt_pl1_spl` or switches the profile. `legion_boost.py` adds the chosen headroom to the other two, capped at the firmware's maximums, with SPL ≤ SPPT ≤ FPPT.
+
+While a boost is on, `boost_loop` checks every 2 s, under the lock:
+
+- It writes only when each limit holds Steam's flat value or one Legate left there. Anything else belongs to another tool and stays.
+- Every write is read back. Three failures in a row, or more than five re-applications at the same TDP within a minute (another tool resetting the limits), stop it until a boost setting changes.
+- Turning boost off, or unloading the plugin, puts the flat limits back if they are still Legate's.
+
 ## Preferences and startup work
 
-Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored) and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
+Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored), `boost_slow` and `boost_fast` (watts above the TDP), and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
 
 `_main` starts the fan restore loop. While _Restore my curve at startup_ is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts raised before the frontend has loaded are queued (last three) and handed over by the `frontend_ready` RPC it calls at load.
 

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent / "py_modules"))
+import legion_boost as boost
 import legion_input as pad
 import legion_fan as fan
 import legion_native as native
@@ -316,7 +317,7 @@ def controller_mode():
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
 PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
-         "fan_custom": []}
+         "fan_custom": [], "boost_slow": 0, "boost_fast": 0}
 
 
 def prefs_file():
@@ -472,6 +473,26 @@ async def restore_loop():
                 body, RESTORE["toast"] = RESTORE["toast"], ""
                 await notify(body)
         await asyncio.sleep(RESTORE_POLL)
+
+
+BOOST = boost.Boost()
+BOOST_POLL = 2
+
+
+def boost_offsets():
+    prefs = read_prefs()
+    return [prefs[key] if prefs[key] in boost.CHOICES else 0 for key in ("boost_slow", "boost_fast")]
+
+
+async def boost_loop():
+    while True:
+        async with LOCK:
+            try:
+                if boost.supported(SYS):
+                    await asyncio.to_thread(BOOST.step, SYS, *boost_offsets())
+            except (OSError, ValueError) as exc:
+                LOG.warning("Boost check failed: %s", exc)
+        await asyncio.sleep(BOOST_POLL)
 
 
 RING_LED = "class/leds/go:rgb:joystick_rings"
@@ -637,6 +658,10 @@ def extra():
         rows.append(dict(id="fan",label="Fan curve",value="Ready" if fan.available(SYS) else "Missing",
                          section="Cooling",options=list(fan.MODES.values()),
                          platform=kernel_profile()))
+    if boost.supported(SYS):
+        for key, label, offset in zip(("boost_slow", "boost_fast"), ("Slow boost", "Fast boost"), boost_offsets()):
+            rows.append(dict(id=key,label=label,value=str(offset),section="Boost",
+                             options=[str(c) for c in boost.CHOICES]))
     node = pad.source(SYS)
     if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped":
         rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,
@@ -664,6 +689,13 @@ def update(key,value):
         write_pref(key[5:], value=="true")
         if key=="pref/fan_restore":
             RESTORE.update(restored=False, blocked=False, note="")
+        return ""
+    if key in ("boost_slow","boost_fast"):
+        if value not in map(str, boost.CHOICES) or not boost.supported(SYS):
+            raise ValueError("Unavailable boost setting")
+        write_pref(key, int(value))
+        BOOST.reset()
+        BOOST.step(SYS, *boost_offsets())
         return ""
     if key in ("charge_limit","power_light","sleep_light","full_speed"):
         if value not in ("true","false"):
@@ -880,13 +912,18 @@ class Plugin:
     async def _main(self):
         self.restore = asyncio.create_task(restore_loop())
         self.rings = asyncio.create_task(ring_loop())
+        self.boost = asyncio.create_task(boost_loop())
 
     async def _unload(self):
-        for task in (getattr(self, "restore", None), getattr(self, "rings", None)):
+        for task in (getattr(self, "restore", None), getattr(self, "rings", None), getattr(self, "boost", None)):
             if task:
                 task.cancel()
         async with LOCK:
             RELAY.close()
+            try:
+                await asyncio.to_thread(BOOST.close, SYS)
+            except (OSError, ValueError) as exc:
+                LOG.warning("Boost not reset on unload: %s", exc)
 
     @logged
     async def firmware_panel(self, mode):
@@ -934,6 +971,8 @@ class Plugin:
             extra = {"kernel": kernel} if kernel else {}
             if RESTORE["note"]:
                 extra["restore"] = RESTORE["note"]
+            if BOOST.note:
+                extra["boost"] = BOOST.note
             return {**result, **extra}
 
     @logged
