@@ -112,7 +112,7 @@ The file is replaced atomically through a new temporary file, and links in the s
 
 ### Ring restore
 
-`ring_loop` polls the rings' cached brightness every second to remember the value from before Steam's fade to 0. After a wake it polls five times a second, waits until the driver has bound again, asks the controller for its real brightness and fades back in if that is 0, up to three times. The measurements behind the timing are in [hardware-record.md](hardware-record.md#sleep-and-wake).
+`ring_loop` polls the rings' cached brightness every second to remember the value from before Steam's fade to 0. After a wake it polls five times a second, waits until the driver has bound again, asks the controller for its real brightness and fades back in if that is 0, up to three times. It keeps watching for a minute after the wake, because the controller can reconnect more than once: each new reconnect is checked again with three fresh attempts, and a brightness left over from an interrupted fade does not count as restored. A restore that never landed is still due after the next sleep. The measurements behind the timing are in [hardware-record.md](hardware-record.md#sleep-and-wake).
 
 ### Unloading
 

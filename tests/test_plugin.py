@@ -419,17 +419,17 @@ class Rings(unittest.TestCase):
             self.hardware = 0
             self.step(1.5, 0.0)
 
-    def reconnect(self, now, probe=0.0):
+    def reconnect(self, now, probe=0.0, asleep=30.0):
         """Wake: the controller drops off USB and comes back at 0; the driver link follows once probe returns."""
         self.set(None)
-        self.assertIsNone(self.step(now))
+        self.assertIsNone(self.step(now, asleep))
         self.hardware = 0
         if probe:
             self.set(0, bound=False)
-            self.assertIsNone(self.step(now + .2))
-            self.assertIsNone(self.step(now + .2 + probe), "no calls before probe returns")
+            self.assertIsNone(self.step(now + .2, asleep))
+            self.assertIsNone(self.step(now + .2 + probe, asleep), "no calls before probe returns")
         self.set(0)
-        self.assertIsNone(self.step(now + .2 + probe + .2))
+        self.assertIsNone(self.step(now + .2 + probe + .2, asleep))
         return now + .2 + probe + .2
 
     def test_restores_soon_after_the_driver_is_ready(self):
@@ -441,7 +441,7 @@ class Rings(unittest.TestCase):
         self.assertIsNone(self.step(ready + main.RING_READY + .2))
         self.assertIsNone(self.step(ready + main.RING_READY + main.RING_CHECK))
         self.assertEqual(self.queries, 2, "asked the controller before writing and after")
-        self.assertFalse(self.keeper.waking(ready + 5))
+        self.assertFalse(self.keeper.restoring(ready + 5))
 
     def test_waits_out_a_lingering_led_after_wake(self):
         self.lit_then_sleep(50)
@@ -497,8 +497,11 @@ class Rings(unittest.TestCase):
         self.assertIsNone(self.step(ready + .2))
         self.assertEqual(self.step(ready + main.RING_CHECK), 50)
         self.assertEqual(self.step(ready + 2 * main.RING_CHECK), 50)
-        self.assertIsNone(self.step(ready + 3 * main.RING_CHECK), "gives up after three attempts")
-        self.assertFalse(self.keeper.waking(ready + 3 * main.RING_CHECK))
+        with self.assertLogs(main.LOG, "WARNING"):
+            self.assertIsNone(self.step(ready + 3 * main.RING_CHECK), "gives up after three attempts")
+        queries = self.queries
+        self.assertIsNone(self.step(ready + 4 * main.RING_CHECK))
+        self.assertEqual(self.queries, queries, "leaves the controller alone afterwards")
 
     def test_a_failed_query_is_retried(self):
         self.lit_then_sleep(50)
@@ -512,6 +515,68 @@ class Rings(unittest.TestCase):
         ready = self.reconnect(2.0)
         self.set(50)
         self.assertEqual(self.step(ready + main.RING_READY), 50, "Steam's lost restore only changed the cache")
+
+    def test_a_second_drop_after_the_restore_is_restored_too(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        self.assertEqual(self.step(ready), 50)
+        self.assertIsNone(self.step(ready + main.RING_CHECK), "confirmed lit")
+        again = self.reconnect(ready + main.RING_CHECK + .5)
+        self.assertEqual(self.step(again + main.RING_READY), 50)
+
+    def test_a_drop_during_the_fade_does_not_leave_rings_dim(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        with patch.object(self.keeper, "fade", side_effect=OSError(19, "No such device")), self.assertRaises(OSError):
+            self.step(ready)
+        again = self.reconnect(ready + .2)
+        self.hardware = main.ring_levels(50)[0]
+        self.assertEqual(self.step(again + main.RING_READY), 50)
+
+    def test_sleeping_again_before_the_restore_still_restores(self):
+        self.lit_then_sleep(50)
+        self.set(None)
+        self.assertIsNone(self.step(2.0))
+        self.assertIsNone(self.step(2.0 + main.RING_WAIT + 1, asleep=60.0))
+        ready = self.reconnect(2.0 + main.RING_WAIT + 2, asleep=60.0)
+        self.assertEqual(self.step(ready + main.RING_READY, asleep=60.0), 50)
+
+    def test_a_failed_restore_is_tried_again_after_the_next_sleep(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        self.lands = False
+        for attempt in range(main.RING_ATTEMPTS + 1):
+            self.step(ready + attempt * main.RING_CHECK)
+        self.lands = True
+        for now in range(100, 130):
+            self.assertIsNone(self.step(float(now)))
+        again = self.reconnect(131.0, asleep=60.0)
+        self.assertEqual(self.step(again + main.RING_READY, asleep=60.0), 50)
+
+    def test_zero_chosen_after_wake_is_left_alone(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        self.step(ready)
+        self.step(ready + main.RING_CHECK)
+        self.set(0)
+        self.hardware = 0
+        for tick in range(2, 6):
+            self.assertIsNone(self.step(ready + tick * main.RING_CHECK))
+        again = self.reconnect(ready + 7 * main.RING_CHECK)
+        self.assertIsNone(self.step(again + main.RING_READY))
+        self.assertEqual(self.hardware, 0)
+
+    def test_a_brightness_changed_after_wake_survives_a_second_drop(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        self.step(ready)
+        self.step(ready + main.RING_CHECK)
+        self.set(30)
+        self.hardware = 30
+        self.step(ready + 2 * main.RING_CHECK)
+        self.step(ready + 3 * main.RING_CHECK)
+        again = self.reconnect(ready + 4 * main.RING_CHECK)
+        self.assertEqual(self.step(again + main.RING_READY), 30)
 
     def test_leaves_a_steam_restore_alone(self):
         self.lit_then_sleep(50)
@@ -542,6 +607,23 @@ class Rings(unittest.TestCase):
         self.set(0)
         self.assertIsNone(self.step(2.0 + main.RING_WAIT + 1))
         self.assertIsNone(self.step(2.0 + main.RING_WAIT + 5))
+
+    def test_a_level_from_the_fade_can_still_be_chosen_later(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0) + main.RING_READY
+        self.step(ready)
+        self.step(ready + main.RING_CHECK)
+        level = main.ring_levels(50)[-3]
+        self.set(level)
+        self.step(ready + 2 * main.RING_CHECK)
+        self.step(ready + 3 * main.RING_CHECK)
+        self.assertEqual(self.keeper.lit, level)
+
+    def test_zero_chosen_in_legate_cancels_a_pending_restore(self):
+        self.lit_then_sleep(50)
+        ready = self.reconnect(2.0)
+        self.keeper.choose(0)
+        self.assertIsNone(self.step(ready + main.RING_READY))
 
     def test_legate_brightness_writes_are_remembered(self):
         root = "class/leds/go:rgb:joystick_rings/"
