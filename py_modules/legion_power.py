@@ -1,4 +1,4 @@
-"""Battery care, power-button LED and cooling telemetry for the original Legion Go (83E1).
+"""Battery care, power-button LED and cooling telemetry for the original Legion Go (8APU1).
 
 Kernel interfaces win when present; the ACPI fallbacks use the same Lenovo WMI calls as
 Handheld Daemon's adjustor and Legion Space (see docs/protocol.md).
@@ -156,7 +156,7 @@ def telemetry(sys):
 
 
 def battery_node(sys):
-    # The 83E1 names it BATT; match on type rather than name.
+    # The 8APU1 names it BATT; match on type rather than name.
     for node in sorted((sys / "class/power_supply").glob("*")):
         try:
             if (node / "type").read_text().strip() == "Battery":

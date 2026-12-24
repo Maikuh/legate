@@ -1,4 +1,4 @@
-"""Original 83E1 only. Change thermal profiles only on explicit request."""
+"""Original 8APU1 only. Change thermal profiles only on explicit request."""
 import re
 import struct
 import time
@@ -19,6 +19,7 @@ PRESETS = {"Legion Space default":DEFAULT,
 
 
 def supported(sys):
+    # The 8APU1 reports its Lenovo machine type, 83E1, as the DMI product name.
     dmi = sys/"class/dmi/id"
     try:
         return ((dmi/"sys_vendor").read_text().strip()=="LENOVO"

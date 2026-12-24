@@ -120,11 +120,12 @@ def check(sys_root=Path("/sys"), proc_root=Path("/proc"), verbose=False):
     vendor = read(sys_root / "class/dmi/id/sys_vendor")
     model = read(sys_root / "class/dmi/id/product_name")
     bios = read(sys_root / "class/dmi/id/bios_version") or "unknown"
+    # The 8APU1 reports its Lenovo machine type, 83E1, as the DMI product name.
     legion_go = vendor == "LENOVO" and model == "83E1"
     if legion_go:
-        report.ok("Device", f"Lenovo Legion Go (83E1), BIOS {bios}")
+        report.ok("Device", f"Lenovo Legion Go (8APU1), BIOS {bios}")
     else:
-        report.warn("Device", f"{vendor or '?'} {model or '?'} is not the original Legion Go (83E1)",
+        report.warn("Device", f"{vendor or '?'} {model or '?'} is not the original Legion Go (8APU1)",
                     "Cooling and Power stay hidden; controller settings may still work.")
     print(f"   {'':<15} Kernel {platform.release()}")
 
@@ -172,7 +173,7 @@ def check(sys_root=Path("/sys"), proc_root=Path("/proc"), verbose=False):
     elif legion_go and acpi:
         report.ok("Charge limit", "supported through acpi_call")
     else:
-        report.skip("Charge limit", "unavailable (needs kernel charge_types, or acpi_call on the 83E1)")
+        report.skip("Charge limit", "unavailable (needs kernel charge_types, or acpi_call on the 8APU1)")
 
     active = running(proc_root, {**CONFLICTS, **NOTES})
     for name, title in CONFLICTS.items():

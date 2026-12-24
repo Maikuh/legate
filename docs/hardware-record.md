@@ -6,7 +6,7 @@ What has been observed on real hardware, and what has not. Everything here comes
 
 | Item                    | Value                                                                                                                                                                        |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Model                   | Lenovo Legion Go 83E1 (original), BIOS N3CN40WW                                                                                                                              |
+| Model                   | Lenovo Legion Go 8APU1 (original), BIOS N3CN40WW                                                                                                                             |
 | OS                      | CachyOS, kernel `7.3.8-1-cachyos-deckify`                                                                                                                                    |
 | Running services        | InputPlumber, power-profiles-daemon, steamos-manager (no Handheld Daemon)                                                                                                    |
 | Controller              | USB `17ef:61eb`, XInput, FPS switch in gamepad position. MCU firmware `260422a`, left and right `260310a`                                                                    |

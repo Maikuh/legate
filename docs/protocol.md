@@ -89,7 +89,7 @@ Older controller firmware uses a different output format with no readback; Legat
 
 ## Lenovo ACPI (`\_SB.GZFD`)
 
-Called through `/proc/acpi/call` on LENOVO 83E1 only. Every write is followed by a read.
+Called through `/proc/acpi/call` on Legion Go 8APU1 only. Every write is followed by a read.
 
 ### Profile and fan
 

@@ -772,7 +772,7 @@ def main():
     parser.add_argument("--raw-buttons",action="store_true",help="sample Lenovo HID traffic and Xbox buttons without detaching the driver")
     parser.add_argument("--compare-windows",action="store_true",help="temporarily write Windows OS mode, sample buttons and restore Linux")
     parser.add_argument("--restore-linux",action="store_true",help="restore Linux OS mode on the connected 61eb controller")
-    parser.add_argument("--clear-y1",action="store_true",help="experimental one-row recovery for the 83E1 Y1 to A test")
+    parser.add_argument("--clear-y1",action="store_true",help="experimental one-row recovery for the 8APU1 Y1 to A test")
     parser.add_argument("--watch-mode",action="store_true",help="read driver OS mode for 90 seconds without changing it")
     parser.add_argument("--test-rear",action="store_true",help="test Y1/Y2/Y3/M2/M3 to A in Windows mode and restore")
     parser.add_argument("--restore-rear",metavar="BACKUP",help="recover an interrupted rear test using the printed backup")

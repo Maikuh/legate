@@ -133,7 +133,7 @@ def encode(spec, values, before, actions):
     raise ValueError("Check point order and range")
 
 
-# After the button-layout SET the test unit (83E1) ignored a GET at 60 ms but answered
+# After the button-layout SET the test unit (8APU1) ignored a GET at 60 ms but answered
 # a second later. Only GETs repeat; a SET is never resent.
 READBACK_DELAYS = (.06, .3, .6)
 
