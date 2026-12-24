@@ -232,7 +232,7 @@ def write(key, value):
             with target.open("w") as handle:
                 handle.write(data + "\n")
         if key == "brightness":
-            RINGS.remember(int(value))
+            RINGS.choose(int(value))
         time.sleep(.15)
         return ""
     packets = reports(key, value)
@@ -566,6 +566,8 @@ RING_READY = 0.5
 # Right after wake the old LED can linger before the controller drops off USB.
 RING_RESUME_GRACE = 1.0
 RING_CHECK = 1.0
+RING_DEPART = 1.0
+RING_HOLD = 0.9
 RING_WAIT = 60.0
 RING_ATTEMPTS = 3
 RING_POLL = 1
@@ -584,11 +586,15 @@ def ring_query():
     (SYS / RING_LED / "effect").read_text()
 
 
+def ring_levels(target):
+    return [max(1, round(target * (step / RING_FADE_STEPS) ** 2)) for step in range(1, RING_FADE_STEPS + 1)]
+
+
 def ring_fade(path, target):
-    for step in range(1, RING_FADE_STEPS + 1):
-        path.write_text(f"{max(1, round(target * (step / RING_FADE_STEPS) ** 2))}\n")
-        if step < RING_FADE_STEPS:
+    for step, level in enumerate(ring_levels(target)):
+        if step:
             time.sleep(RING_FADE_GAP)
+        path.write_text(f"{level}\n")
 
 
 class RingKeeper:
@@ -600,17 +606,32 @@ class RingKeeper:
 
     def __init__(self, query=ring_query, fade=ring_fade):
         self.query, self.fade = query, fade
-        self.value = self.lit = self.zero_at = self.polled_at = self.asleep = self.ready_at = None
+        self.value = self.lit = self.since = self.zero_at = self.polled_at = self.asleep = self.ready_at = None
         self.target = None
         self.resumed_until = self.check_at = 0.0
         self.attempts = 0
+        # Kept across sleeps, so rings that never came back are tried again after the next one.
+        self.pending = False
+        self.wrote = False
 
     def waking(self, now):
         return now < self.resumed_until
 
+    def restoring(self, now):
+        return self.pending and self.waking(now)
+
     def remember(self, value):
         if value:
-            self.lit = value
+            self.lit, self.pending, self.wrote = value, False, False
+
+    def choose(self, value):
+        """A brightness set in Legate, where 0 is a choice too."""
+        self.pending = False
+        self.remember(value)
+
+    def interrupted(self, value):
+        """True for a level of Legate's own fade that the controller dropped off in the middle of."""
+        return self.wrote and value != self.target and value in ring_levels(self.target)
 
     def step(self, now, asleep, enabled=True):
         """Returns the brightness written, or None."""
@@ -621,17 +642,23 @@ class RingKeeper:
         try:
             value = int(path.read_text())
         except (OSError, ValueError):
+            if self.waking(now):
+                self.dropped(now)
             self.value = self.ready_at = None
             return None
         previous, self.value = self.value, value
+        if value != previous:
+            self.since = now
         if previous and not value:
             self.zero_at = now
         if self.ready_at is None and (SYS / RING_LED / "device/driver").exists():
             self.ready_at = now
-        if not self.waking(now):
-            # Steam's fade changes the value several times a second; a value seen on two polls in a row is a setting.
-            if value == previous:
+        if not self.restoring(now):
+            # Steam's fade changes the value several times a second; one that holds is a setting.
+            if now - self.since >= RING_HOLD and not self.interrupted(value):
                 self.remember(value)
+            return None
+        if self.attempts > RING_ATTEMPTS:
             return None
         if not enabled or self.ready_at is None or now - self.ready_at < RING_READY or now < self.check_at:
             return None
@@ -639,25 +666,37 @@ class RingKeeper:
             self.query()
         except OSError:
             return None
-        if int(path.read_text()):
-            self.resumed_until = 0.0
+        value = int(path.read_text())
+        if value and not self.interrupted(value):
+            self.pending = self.wrote = False
             return None
-        if self.attempts >= RING_ATTEMPTS:
-            self.resumed_until = 0.0
-            LOG.warning("Ring brightness still 0 after %s attempts", self.attempts)
-            return None
-        self.fade(path, self.target)
         self.attempts += 1
-        self.check_at = now + RING_CHECK
+        if self.attempts > RING_ATTEMPTS:
+            LOG.warning("Ring brightness still %s after %s attempts", value, RING_ATTEMPTS)
+            return None
+        self.wrote, self.check_at = True, now + RING_CHECK
+        self.fade(path, self.target)
         return self.target
+
+    def dropped(self, now):
+        """The controller can reconnect more than once after a wake and lose a restore that had already landed."""
+        # The kernel sets a departing LED to 0, which a poll can catch.
+        lit = self.value or (self.zero_at is not None and now - self.zero_at <= RING_DEPART)
+        if not self.pending and lit and self.lit:
+            LOG.info("Controller reconnected again after wake, checking ring brightness %s", self.lit)
+            self.target, self.pending = self.lit, True
+        if self.pending:
+            self.attempts, self.check_at = 0, 0.0
 
     def resume(self, now):
         # A poll can miss the end of the fade, so rings still lit at the last poll count too.
         # Measured to the last poll, not now: CLOCK_MONOTONIC kept running for ~30 s of an 18 h s2idle sleep.
         dimmed = bool(self.value) or (self.zero_at is not None and self.polled_at - self.zero_at <= RING_FADE)
-        LOG.info("Wake: ring brightness %s, last lit %s, dimmed for sleep %s", self.value, self.lit, dimmed)
-        if dimmed and self.lit:
-            self.target, self.attempts = self.lit, 0
+        LOG.info("Wake: ring brightness %s, last lit %s, dimmed for sleep %s, restore still due %s",
+                 self.value, self.lit, dimmed, self.pending)
+        if (dimmed or self.pending) and self.lit:
+            self.wrote = self.wrote and self.pending
+            self.target, self.attempts, self.pending = self.lit, 0, True
             self.resumed_until, self.check_at = now + RING_WAIT, 0.0
             self.ready_at = now + RING_RESUME_GRACE
         self.zero_at = None

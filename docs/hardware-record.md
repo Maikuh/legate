@@ -102,6 +102,8 @@ A `bpftrace` probe on `led_set_brightness` and `hidraw_write` during a Game Mode
 
 Inferred, not measured: the colour came from Steam's startup writes, since the probe records the brightness passed and not the colour; Steam maps its slider through a curve (about 0.5^2.4 × 100 = 19); the Desktop Mode client saved red over the earlier setting.
 
+The rings stayed dark once more after a later long sleep (reported 2026-12-24, build and logs not recorded), so its cause is not known. Simulated wakes against `2bd893c` left the rings dark or dim in four ways: the controller dropping again after a confirmed restore, dropping in the middle of Legate's fade and keeping that dim level, going back to sleep before the restore, and three writes in a row not landing. All four are handled after 0.5.0 and untested on hardware.
+
 The panel showed the brightness from before sleep until a change made it read again: it only read the controller when first opened.
 
 ## Boost headroom

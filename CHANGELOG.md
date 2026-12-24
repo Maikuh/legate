@@ -18,6 +18,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ### Fixed
 
+- _Restore brightness after sleep_ could leave the rings dark or very dim when the controller reconnected a second time after wake, and gave up for good when the device went back to sleep before the rings were restored.
 - Saving a preference no longer follows links planted in the settings folder, and a damaged preferences file no longer breaks the panel.
 - After the virtual gamepad stopped with an error, _Windows mode_ refused to switch until Legate was restarted.
 - Notifications raised while Steam restarts its interface are shown once it is back.
