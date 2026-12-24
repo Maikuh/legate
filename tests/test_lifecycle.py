@@ -29,7 +29,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.05)
             self.assertFalse(plugin.boost.done())
             await plugin._unload()
-        self.assertTrue(all(t.cancelled() for t in (plugin.restore, plugin.rings, plugin.boost)))
+        self.assertTrue(all(t.cancelled() for t in (plugin.restore, plugin.rings, plugin.sync, plugin.boost)))
 
     async def test_a_stuck_gamepad_does_not_keep_boost_applied(self):
         with patch.object(self.boost, "close") as close, \

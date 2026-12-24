@@ -124,6 +124,7 @@ One 5-minute load at 15/25/30 W on the same setup: 26.6 W over the first 15 s, 2
 Open questions, roughly in order of value:
 
 - Changes after 0.5.0 have only been tested offline: saving several analog settings in one USB session, and back-button edits after the USB code was split.
+- _Match power profile_ has only been tested offline: whether the four colours look like the power button light on the rings, and whether it holds after Steam starts and after sleep.
 - Restarting or updating Decky during a back-button edit. Legate stops early to fit Decky's 5 s limit and shortens the wait after a rebind to 1 s; neither has been tried on hardware. Until then, do not restart Decky during an edit.
 - Run the newer, untested features once: left and right gyro in Steam, and whether the curve survives sleep.
 - An integration test that drives the compiled UI and the real Python RPCs together against a simulated controller that loses Windows mode on rebind, replaying the five-pair sequence through Decky logic (one SET per change, stale tokens, remounts, panel closing mid-call).

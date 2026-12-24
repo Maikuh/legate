@@ -6,7 +6,7 @@ const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ 
 );
 // Query parameters: mode=windows, noip (no InputPlumber), noacpi, acpiprofile, fail (reads), changefail, unavailable, nohardware.
 let mode = scenario.get("mode") || "linux";
-const prefs = { auto_load: false, fan_restore: false, ring_restore: true, light_controls: true };
+const prefs = { auto_load: false, fan_restore: false, ring_restore: true, ring_sync: false, light_controls: true };
 const sys = {
   rumble_intensity: ["Rumble", "high", "off low medium high"],
   "touchpad/enabled": ["Touchpad", "true", "false true"],

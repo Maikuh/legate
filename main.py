@@ -334,7 +334,7 @@ def controller_mode():
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
+PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [],
          "fan_custom": [], "boost_slow": 0, "boost_fast": 0}
 
 
@@ -411,9 +411,8 @@ def fan_table(points, expected):
                 choices=[list(c) for c in fan.CHOICES], labels=list(fan.LABELS), rpm=fan.RPM_PER_LEVEL)
 
 
-def kernel_profile():
-    """Thermal profile owned by lenovo-wmi-gamezone, if that driver is in charge."""
-    # The legacy file reads "custom" whenever handlers (e.g. amd-pmf) disagree, so ask gamezone itself.
+def gamezone_profile():
+    """The firmware's own mode, asked through lenovo-wmi-gamezone."""
     for handler in sorted((SYS / "class/platform-profile").glob("platform-profile-*")):
         try:
             if (handler / "name").read_text().strip() == GAMEZONE:
@@ -421,6 +420,15 @@ def kernel_profile():
                 return KERNEL_PROFILES.get(value, value)
         except OSError:
             continue
+    return None
+
+
+def kernel_profile():
+    """Thermal profile owned by lenovo-wmi-gamezone, if that driver is in charge."""
+    # The legacy file reads "custom" whenever handlers (e.g. amd-pmf) disagree, so ask gamezone itself.
+    profile = gamezone_profile()
+    if profile is not None:
+        return profile
     try:
         value = (SYS / "firmware/acpi/platform_profile").read_text().strip()
     except OSError:
@@ -717,6 +725,92 @@ async def ring_loop():
                   lambda: asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL))
 
 
+# The power button light's colours in Lenovo's user guide: blue, white, red and purple.
+PROFILE_COLORS = {"Quiet": "0 60 255", "Balanced": "255 255 255", "Performance": "255 0 0", "Custom": "160 0 255"}
+SYNC_POLL = 1
+SYNC_WRITES = 5
+SYNC_WINDOW = 60.0
+
+
+def light_profile():
+    """The firmware's mode, which the power button light follows."""
+    profile = gamezone_profile()
+    if profile is None and fan.available(SYS):
+        return fan.thermal()
+    return profile or kernel_profile()
+
+
+class RingSync:
+    """Gives the rings the power button light's colour. Brightness and effect stay as they are."""
+
+    def __init__(self, query=ring_query):
+        self.query = query
+        self.reset()
+
+    def reset(self):
+        self.profile = self.seen = None
+        self.writes, self.blocked = [], False
+
+    def read(self):
+        base = SYS / RING_LED
+        return int((base / "brightness").read_text()), " ".join((base / "multi_intensity").read_text().split())
+
+    def step(self, now, profile):
+        """Returns the profile whose colour was written, or None."""
+        if profile != self.profile:
+            self.profile, self.writes, self.blocked = profile, [], False
+        base = SYS / RING_LED
+        if profile not in PROFILE_COLORS or RINGS.restoring(now) or not (base / "device/driver").exists():
+            self.seen = None
+            return None
+        wanted = scale(PROFILE_COLORS[profile], base)
+        previous, self.seen = self.seen, self.read()
+        # A colour write also sends the brightness, so wait until a fade has settled and leave dark rings alone.
+        if self.blocked or self.seen != previous or self.seen[1] == wanted or not self.seen[0]:
+            return None
+        self.writes = [at for at in self.writes if now - at < SYNC_WINDOW]
+        if len(self.writes) >= SYNC_WRITES:
+            self.blocked = True
+            LOG.warning("Ring colour keeps changing back, left alone until the power profile changes")
+            return None
+        # The cached brightness can differ from the controller's, and the write would send the cached one.
+        self.query()
+        brightness, color = self.read()
+        if not brightness or color == wanted:
+            return None
+        self.writes.append(now)
+        (base / "multi_intensity").write_text(wanted + "\n")
+        self.query()
+        self.seen = self.read()
+        return profile
+
+
+SYNC = RingSync()
+
+
+def sync_step():
+    written = SYNC.step(time.monotonic(), light_profile())
+    if written:
+        LOG.info("Ring colour set for the %s profile", written)
+
+
+async def sync_check():
+    if read_prefs()["ring_sync"]:
+        async with LOCK:
+            await asyncio.to_thread(sync_step)
+
+
+async def sync_loop():
+    await forever("Ring colour", sync_check, lambda: asyncio.sleep(SYNC_POLL))
+
+
+def show_ring_color():
+    """Chroma and Rainbow ignore the ring colour."""
+    effect = controls({"effect"}).get("effect")
+    if effect and effect[2] in ("chroma", "rainbow"):
+        write("effect", "monocolor")
+
+
 def pref_rows():
     return [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
             for k, v in read_prefs().items() if type(v) is bool]
@@ -757,7 +851,9 @@ def boost_rows():
 
 def rows_after(key):
     """The rows a change to `key` can affect, or None when everything has to be read again."""
-    if key.startswith("pref/"):
+    if key == "pref/ring_sync":
+        rows = pref_rows() + driver_rows({*LIGHT, *COLOR_KEYS})
+    elif key.startswith("pref/"):
         rows = pref_rows()
     elif key in SWITCHES:
         rows = switch_rows(key)
@@ -830,6 +926,10 @@ def update(key,value):
     if key.startswith("pref/"):
         if type(PREFS.get(key[5:])) is not bool or value not in ("true","false"):
             raise ValueError("Unknown preference")
+        if key=="pref/ring_sync":
+            if value=="true":
+                show_ring_color()
+            SYNC.reset()
         write_pref(key[5:], value=="true")
         if key=="pref/fan_restore":
             RESTORE.update(restored=False, blocked=False, note="")
@@ -1106,12 +1206,13 @@ class Plugin:
     async def _main(self):
         self.restore = asyncio.create_task(restore_loop())
         self.rings = asyncio.create_task(ring_loop())
+        self.sync = asyncio.create_task(sync_loop())
         self.boost = asyncio.create_task(boost_loop())
 
     async def _unload(self):
         # Decky kills the process 5 s after asking it to stop, so a running controller operation is cut short.
         legion_usb.STOPPING.set()
-        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "boost")) if t]
+        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "sync", "boost")) if t]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
