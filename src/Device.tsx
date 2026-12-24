@@ -300,13 +300,16 @@ export function Device({ rows }: { rows: Setting[] }) {
   const locked = !!busy;
   const driver = rows.filter((r) => !r.section && r.id !== "preset" && r.id !== "layout");
   const effect = rows.find((r) => r.id === "effect")?.value;
+  const synced = rows.find((r) => r.id === "pref/ring_sync")?.value === "true";
   const lighting = driver.filter(
-    (r) => r.light && r.id !== "color_rgb" && !(r.id === "speed" && effect === "monocolor"),
+    (r) =>
+      r.light && r.id !== "color_rgb" && !(r.id === "speed" && effect === "monocolor") && !(r.id === "color" && synced),
   );
   const rgb = rows.find((r) => r.id === "color_rgb");
-  const ringRestore = lighting.some((r) => r.id === "brightness")
-    ? rows.find((r) => r.id === "pref/ring_restore")
-    : undefined;
+  const ringPref = (id: string) =>
+    lighting.some((r) => r.id === "brightness") ? rows.find((r) => r.id === id) : undefined;
+  const ringSync = ringPref("pref/ring_sync");
+  const ringRestore = ringPref("pref/ring_restore");
   const lightControls = rows.find((r) => r.id === "pref/light_controls");
   const showLighting = !lightControls || lightControls.value === "true";
   const controller = driver.filter((r) => !r.light);
@@ -339,6 +342,18 @@ export function Device({ rows }: { rows: Setting[] }) {
                 </Fragment>
               ),
             )}
+          {ringSync && (
+            <PanelSectionRow>
+              <ToggleField
+                label="Match power profile"
+                checked={synced}
+                disabled={locked}
+                description="Rings take the power button light's colour: blue for Quiet, white for Balanced, red for Performance, purple for Custom. Replaces the colour set in Steam."
+                onChange={(on) => changeSetting(ringSync.id, String(on))}
+              />
+            </PanelSectionRow>
+          )}
+          <Message id="pref/ring_sync" />
           {ringRestore && (
             <PanelSectionRow>
               <ToggleField

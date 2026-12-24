@@ -12,6 +12,7 @@ let mode = "linux",
   autoLoad = false;
 let fanRestore = false,
   effect = "monocolor",
+  ringSync = false,
   lightControls;
 let fanCustom = [],
   fanPoints = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
@@ -112,6 +113,7 @@ const api = {
       options: ["false", "true"],
     },
     { id: "pref/ring_restore", label: "ring_restore", value: "true", section: "Prefs", options: ["false", "true"] },
+    { id: "pref/ring_sync", label: "ring_sync", value: String(ringSync), section: "Prefs", options: ["false", "true"] },
     ...(lightControls === undefined
       ? []
       : [
@@ -140,6 +142,7 @@ const api = {
     if (id === "controller_os") mode = value;
     if (id === "pref/auto_load") autoLoad = value === "true";
     if (id === "pref/fan_restore") fanRestore = value === "true";
+    if (id === "pref/ring_sync") ringSync = value === "true";
     if (id === "pref/light_controls") lightControls = value === "true";
     if (id === "fan_original") fanOriginal = [];
     const only = { brightness: ["brightness"], speed: ["speed"] }[id];
@@ -615,6 +618,18 @@ byLabel("Change lighting in Legate").props.onChange(true);
 await flush();
 assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "pref/light_controls", "true"]);
 assert.ok(byLabel("Brightness"), "lighting controls shown");
+// Matching the power profile takes over the colour, and nothing else.
+const colorShown = () =>
+  render().some((e) => e.type === "DropdownItem" && e.props.rgOptions.some((o) => o.data === "Ice"));
+assert.ok(colorShown());
+byLabel("Match power profile").props.onChange(true);
+await flush();
+assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "pref/ring_sync", "true"]);
+assert.ok(!colorShown(), "colour picker hidden while matched");
+assert.ok(byLabel("Brightness") && byLabel("Effect"), "brightness and effect stay");
+byLabel("Match power profile").props.onChange(false);
+await flush();
+assert.ok(colorShown(), "colour picker back");
 // Two sliders moved within one debounce window both reach the backend, each once.
 effect = "breathe";
 await button("Refresh").props.onClick();

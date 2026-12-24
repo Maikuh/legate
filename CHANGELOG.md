@@ -8,6 +8,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 - _Cooling_ and _Virtual gamepad_ can be hidden again after opening them.
 - _Forget firmware default_ in the fan curve editor, for when another tool's curve was recorded as the firmware's.
+- Lighting: _Match power profile_ gives the stick rings the power button light's colour (blue for Quiet, white for Balanced, red for Performance, purple for Custom) and follows profile changes. Off by default.
 
 ### Changed
 

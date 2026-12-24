@@ -1,3 +1,4 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -119,7 +120,6 @@ class Offline(unittest.TestCase):
                 main.update("fan_original", "1 2 3")
 
     def test_kernel_profile_blocks_acpi_switch(self):
-        import asyncio
         self.assertIsNone(main.kernel_profile())
         self.file("firmware/acpi/platform_profile", "custom\n")
         self.assertEqual(main.kernel_profile(), "Custom")
@@ -142,7 +142,6 @@ class Offline(unittest.TestCase):
         self.assertEqual(main.kernel_profile(), "Quiet")
 
     def test_telemetry_includes_live_kernel_profile(self):
-        import asyncio
         with patch.object(main.power, "telemetry", return_value={"profile": "Custom"}):
             self.assertEqual(asyncio.run(main.Plugin().telemetry()), {"profile": "Custom"})
             self.file("firmware/acpi/platform_profile", "balanced\n")
@@ -163,7 +162,7 @@ class Offline(unittest.TestCase):
             self.assertNotIn("pref/fan_original", {r["id"] for r in main.extra()})
             self.assertEqual({r["id"]: r for r in main.extra()}["pref/auto_load"]["value"], "true")
             (self.root / "settings/prefs.json").write_text("{broken")
-            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [], "fan_custom": [], "boost_slow": 0, "boost_fast": 0})
+            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [], "fan_custom": [], "boost_slow": 0, "boost_fast": 0})
             with self.assertRaises(ValueError):
                 main.update("pref/other", "true")
 
@@ -262,7 +261,6 @@ class Offline(unittest.TestCase):
             self.assertFalse(main.RESTORE["blocked"])
 
     def test_restore_toasts_wait_for_the_frontend(self):
-        import asyncio
         emitted = []
         class Decky:
             async def emit(self, event, *args):
@@ -634,3 +632,144 @@ class Rings(unittest.TestCase):
         with patch.object(main, "RINGS", self.keeper):
             main.write("brightness", "80")
         self.assertEqual(self.keeper.lit, 80)
+
+
+class Sync(unittest.TestCase):
+    """The LED files stand in for the driver cache; `hardware` is the (brightness, colour) the controller holds."""
+
+    BLUE, WHITE, RED = "0 24 100", "100 100 100", "100 0 0"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.keeper = main.RingKeeper()
+        for item in (patch.object(main, "SYS", self.root), patch.object(main, "RINGS", self.keeper),
+                     patch.dict("os.environ", DECKY_PLUGIN_SETTINGS_DIR=str(self.root / "settings"))):
+            item.start()
+            self.addCleanup(item.stop)
+        self.led = self.root / main.RING_LED
+        (self.led / "device/driver").mkdir(parents=True)
+        self.file("multi_max_intensity", "100 100 100")
+        self.file("multi_index", "red green blue")
+        self.light(50, "0 100 0")
+        self.sync = main.RingSync(query=self.query)
+
+    def file(self, name, value):
+        (self.led / name).write_text(value + "\n")
+
+    def light(self, brightness, color):
+        self.hardware = (brightness, color)
+        self.file("brightness", str(brightness))
+        self.file("multi_intensity", color)
+
+    def query(self):
+        """A colour write lands with the cached brightness, and a read refreshes the cache."""
+        color = (self.led / "multi_intensity").read_text().strip()
+        if color != self.hardware[1]:
+            self.hardware = (int((self.led / "brightness").read_text()), color)
+        self.light(*self.hardware)
+
+    def color(self):
+        return (self.led / "multi_intensity").read_text().strip()
+
+    def test_follows_the_profile(self):
+        self.assertIsNone(self.sync.step(0.0, "Quiet"), "waits for a settled reading")
+        self.assertEqual(self.sync.step(1.0, "Quiet"), "Quiet")
+        self.assertEqual(self.color(), self.BLUE)
+        self.assertIsNone(self.sync.step(2.0, "Quiet"), "one write per change")
+        self.assertEqual(self.sync.step(3.0, "Balanced"), "Balanced")
+        self.assertEqual(self.color(), self.WHITE)
+        self.assertEqual(self.sync.step(4.0, "Performance"), "Performance")
+        self.assertEqual(self.hardware, (50, self.RED), "brightness is kept")
+
+    def test_every_profile_has_its_own_color(self):
+        self.assertEqual(set(main.PROFILE_COLORS), set(main.fan.MODES.values()))
+        self.assertEqual(len(set(main.PROFILE_COLORS.values())), 4)
+
+    def test_waits_out_a_fade_and_leaves_dark_rings_alone(self):
+        for now, brightness in enumerate((50, 19, 5, 0, 0, 0)):
+            self.light(brightness, "0 100 0")
+            self.assertIsNone(self.sync.step(float(now), "Quiet"))
+        self.light(50, "0 100 0")
+        self.assertIsNone(self.sync.step(6.0, "Quiet"))
+        self.assertEqual(self.sync.step(7.0, "Quiet"), "Quiet")
+
+    def test_does_not_write_a_stale_brightness(self):
+        self.file("brightness", "50")
+        self.hardware = (0, "0 100 0")
+        self.sync.step(0.0, "Quiet")
+        self.assertIsNone(self.sync.step(1.0, "Quiet"))
+        self.assertEqual(self.hardware, (0, "0 100 0"))
+
+    def test_waits_for_the_restore_after_wake(self):
+        self.sync.step(0.0, "Quiet")
+        self.keeper.pending, self.keeper.resumed_until = True, 10.0
+        self.assertIsNone(self.sync.step(1.0, "Quiet"))
+        self.keeper.pending = False
+        self.assertIsNone(self.sync.step(2.0, "Quiet"))
+        self.assertEqual(self.sync.step(3.0, "Quiet"), "Quiet")
+
+    def test_no_calls_without_a_bound_driver_or_known_profile(self):
+        for now in range(3):
+            self.assertIsNone(self.sync.step(float(now), "max-power"))
+            self.assertIsNone(self.sync.step(float(now), None))
+        (self.led / "device/driver").rmdir()
+        for now in range(3, 6):
+            self.assertIsNone(self.sync.step(float(now), "Quiet"))
+        self.assertEqual(self.color(), "0 100 0")
+
+    def test_replaces_the_color_steam_applies_at_start(self):
+        self.sync.step(0.0, "Quiet")
+        self.sync.step(1.0, "Quiet")
+        self.light(19, self.RED)
+        self.assertIsNone(self.sync.step(2.0, "Quiet"))
+        self.assertEqual(self.sync.step(3.0, "Quiet"), "Quiet")
+        self.assertEqual(self.hardware, (19, self.BLUE))
+
+    def test_gives_way_to_a_program_that_keeps_changing_the_color(self):
+        self.sync.step(0.0, "Quiet")
+        written = 0
+        with self.assertLogs(main.LOG, "WARNING") as logs:
+            for now in range(1, 40):
+                if self.sync.step(float(now), "Quiet"):
+                    written += 1
+                    self.light(50, "0 100 0")
+        self.assertEqual(written, main.SYNC_WRITES)
+        self.assertEqual(len(logs.output), 1)
+        self.assertEqual(self.sync.step(41.0, "Balanced"), "Balanced", "a new profile starts over")
+
+    def test_profile_comes_from_the_firmware(self):
+        handler = self.root / "class/platform-profile/platform-profile-0"
+        handler.mkdir(parents=True)
+        (handler / "name").write_text("lenovo-wmi-gamezone\n")
+        (handler / "profile").write_text("low-power\n")
+        (self.root / "firmware/acpi").mkdir(parents=True)
+        (self.root / "firmware/acpi/platform_profile").write_text("custom\n")
+        self.assertEqual(main.light_profile(), "Quiet", "the legacy file reads custom when handlers disagree")
+        (handler / "name").write_text("amd-pmf\n")
+        with patch.object(main.fan, "available", return_value=True), \
+             patch.object(main.fan, "thermal", return_value="Performance"):
+            self.assertEqual(main.light_profile(), "Performance")
+
+    def test_turning_it_on_picks_an_effect_that_shows_the_color(self):
+        self.file("effect", "rainbow")
+        self.file("effect_index", "monocolor breathe chroma rainbow")
+        result = main.change_setting("pref/ring_sync", "true")
+        self.assertEqual((self.led / "effect").read_text().strip(), "monocolor")
+        rows = {row["id"]: row["value"] for row in result["rows"]}
+        self.assertEqual((rows["pref/ring_sync"], rows["effect"]), ("true", "monocolor"))
+        self.file("effect", "breathe")
+        main.change_setting("pref/ring_sync", "true")
+        self.assertEqual((self.led / "effect").read_text().strip(), "breathe")
+
+
+class SyncLoop(unittest.IsolatedAsyncioTestCase):
+    async def test_does_nothing_while_off(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", DECKY_PLUGIN_SETTINGS_DIR=folder), \
+             patch.object(main, "LOCK", asyncio.Lock()), patch.object(main, "sync_step") as step:
+            await main.sync_check()
+            step.assert_not_called()
+            main.write_pref("ring_sync", True)
+            await main.sync_check()
+            step.assert_called_once_with()
