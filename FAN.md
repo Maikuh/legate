@@ -1,10 +1,10 @@
 # Legate fan control on the original Legion Go
 
-**The custom fan curve only applies in Lenovo's Custom power profile.** In Quiet, Balanced and Performance the firmware uses its own fan behaviour. Handheld Daemon and Legion Space also tie the curve to Custom. On the test unit (83E1) a saved curve survives switching profiles, but the firmware reloads its default curve at every boot. See [Restore at startup](#restore-at-startup).
+**The custom fan curve only applies in Lenovo's Custom power profile.** In Quiet, Balanced and Performance the firmware uses its own fan behaviour. Handheld Daemon and Legion Space also tie the curve to Custom. On the test unit (8APU1) a saved curve survives switching profiles, but the firmware reloads its default curve at every boot. See [Restore at startup](#restore-at-startup).
 
 ## Requirements
 
-- Lenovo 83E1 (original Legion Go). Other models get no Cooling section.
+- Lenovo 8APU1 (original Legion Go). Other models get no Cooling section.
 - `/proc/acpi/call` from the [acpi_call](https://github.com/nix-community/acpi_call) module, built in or loaded. The plugin installs nothing and makes no firmware calls at startup unless _Restore my curve at startup_ is on. See [Requirements](README.md#requirements) for setting it up.
 
 Check from a terminal (read only):

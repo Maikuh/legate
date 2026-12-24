@@ -5,7 +5,7 @@
   "api_version": 1,
   "publish": {
     "tags": ["controller", "lighting", "fan", "root"],
-    "description": "Controller, lighting, power and fan settings for the original Lenovo Legion Go (83E1).",
+    "description": "Controller, lighting, power and fan settings for the original Lenovo Legion Go (8APU1).",
     "image": "https://raw.githubusercontent.com/Maikuh/legate/main/assets/store.png"
   }
 }

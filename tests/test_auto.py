@@ -1,4 +1,4 @@
-"""Replay 83E1 / 61eb records and guard the GET-only fallback."""
+"""Replay 8APU1 / 61eb records and guard the GET-only fallback."""
 import unittest
 from unittest.mock import patch,Mock
 import main

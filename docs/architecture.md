@@ -4,7 +4,7 @@ How Legate is put together and the rules the code follows. Wire formats are in [
 
 ## Scope
 
-Legate is a Decky plugin with controller, lighting, power and fan settings for the original Legion Go (83E1) on SteamOS-style Linux, modelled on what Legion Space offers. It favours the stock kernel, native firmware settings and minimal setup.
+Legate is a Decky plugin with controller, lighting, power and fan settings for the original Legion Go (8APU1) on SteamOS-style Linux, modelled on what Legion Space offers. It favours the stock kernel, native firmware settings and minimal setup.
 
 - In scope: lighting, vibration, touchpad, gyro, sleep timer, rear-button mapping, trigger travel, stick dead zones and curves, button layout, power-button light, charge limit, fan profile and curve, boost headroom.
 - Out of scope: game launcher, resolution and frame limiting, BIOS settings (including UMA frame buffer), firmware updates, Go S and Go 2.
@@ -34,17 +34,17 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 
 The backend prefers kernel interfaces and only falls back to talking to the hardware itself.
 
-| Source                                                               | Used for                                                                                                                              |
-| -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `hid-lenovo-go` sysfs                                                | Rumble, touchpad, touch feedback, rumble style and alerts, left gyro, sleep timer, firmware versions, controller OS mode.             |
-| LED class (`go:rgb:joystick_rings`)                                  | Lighting effect, brightness, colour.                                                                                                  |
-| Controller vendor interface (`17ef:61eb`, usage page FFA0, report 5) | Rear mappings, triggers, dead zones, curves, button layout, right gyro.                                                               |
-| Battery `charge_types`                                               | Charge limit when the kernel offers `Long_Life`.                                                                                      |
-| `/sys/class/platform-profile/` (`lenovo-wmi-gamezone`)               | Power profile when the kernel manages it. Read only in Legate.                                                                        |
-| hwmon (`k10temp`, `lenovo_wmi_other`)                                | CPU temperature; fan RPM when the kernel registers it.                                                                                |
-| `lenovo-wmi-other-0` firmware attributes                             | Slow and fast power limits for boost headroom. The sustained limit is read only in Legate.                                            |
-| `/proc/acpi/call` (Lenovo `\_SB.GZFD` methods)                       | Fan table, profile without a kernel owner, power-button lights, full fan speed, charge limit and fan RPM fallbacks. LENOVO 83E1 only. |
-| Legacy `17ef:6182` output reports                                    | Older controller firmware: send-only presets with no readback.                                                                        |
+| Source                                                               | Used for                                                                                                                                  |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `hid-lenovo-go` sysfs                                                | Rumble, touchpad, touch feedback, rumble style and alerts, left gyro, sleep timer, firmware versions, controller OS mode.                 |
+| LED class (`go:rgb:joystick_rings`)                                  | Lighting effect, brightness, colour.                                                                                                      |
+| Controller vendor interface (`17ef:61eb`, usage page FFA0, report 5) | Rear mappings, triggers, dead zones, curves, button layout, right gyro.                                                                   |
+| Battery `charge_types`                                               | Charge limit when the kernel offers `Long_Life`.                                                                                          |
+| `/sys/class/platform-profile/` (`lenovo-wmi-gamezone`)               | Power profile when the kernel manages it. Read only in Legate.                                                                            |
+| hwmon (`k10temp`, `lenovo_wmi_other`)                                | CPU temperature; fan RPM when the kernel registers it.                                                                                    |
+| `lenovo-wmi-other-0` firmware attributes                             | Slow and fast power limits for boost headroom. The sustained limit is read only in Legate.                                                |
+| `/proc/acpi/call` (Lenovo `\_SB.GZFD` methods)                       | Fan table, profile without a kernel owner, power-button lights, full fan speed, charge limit and fan RPM fallbacks. Legion Go 8APU1 only. |
+| Legacy `17ef:6182` output reports                                    | Older controller firmware: send-only presets with no readback.                                                                            |
 
 Sections only appear when their interface exists.
 
@@ -94,7 +94,7 @@ When the kernel exposes a platform profile, power-profiles-daemon and Steam's pe
 
 ## Power limit ownership
 
-`steamos-manager` owns the TDP. Its device file for the 83E1 uses `lenovo-wmi-other-0` in the Custom profile: each time Steam sets a TDP it writes that value to `ppt_pl1_spl`, `ppt_pl2_sppt` and `ppt_pl3_fppt`, and it reads back only `ppt_pl1_spl` (read from its source, commit `2c51fc82`). Legate therefore never writes `ppt_pl1_spl` or switches the profile. `legion_boost.py` adds the chosen headroom to the other two, capped at the firmware's maximums, with SPL ≤ SPPT ≤ FPPT.
+`steamos-manager` owns the TDP. Its device file for the 8APU1 uses `lenovo-wmi-other-0` in the Custom profile: each time Steam sets a TDP it writes that value to `ppt_pl1_spl`, `ppt_pl2_sppt` and `ppt_pl3_fppt`, and it reads back only `ppt_pl1_spl` (read from its source, commit `2c51fc82`). Legate therefore never writes `ppt_pl1_spl` or switches the profile. `legion_boost.py` adds the chosen headroom to the other two, capped at the firmware's maximums, with SPL ≤ SPPT ≤ FPPT.
 
 While a boost is on, `boost_loop` checks every 2 s, under the lock (it sleeps while boost is off):
 

@@ -1,4 +1,4 @@
-"""Boost headroom above Steam's TDP limit on the original Legion Go (83E1).
+"""Boost headroom above Steam's TDP limit on the original Legion Go (8APU1).
 
 steamos-manager owns the TDP: it writes SPL and flattens SPPT and FPPT to the same value.
 Legate never writes SPL. It only raises SPPT and FPPT above it (see docs/architecture.md).

@@ -316,7 +316,7 @@ RELAY = pad.Relay()
 
 def controller_mode():
     if not fan.supported(SYS):
-        raise ValueError("Requires Lenovo 83E1")
+        raise ValueError("Requires Lenovo 8APU1")
     path=legion_rear.mode_node(SYS)
     mode=path.read_text().strip()
     if mode not in ("linux","windows"):
@@ -914,7 +914,7 @@ def edit_rear(key,values,expected):
     return rear_record(key,target)
 
 
-# On the test unit (83E1) the controller stops answering on the claimed interface after a
+# On the test unit (8APU1) the controller stops answering on the claimed interface after a
 # layout SET until it is claimed again, so in-session readback only adds delay.
 CONFIRM_ON_NEW_SESSION = {"Layout"}
 
@@ -1110,7 +1110,7 @@ class Plugin:
     async def thermal(self, target, expected):
         async with LOCK:
             if not fan.available(SYS):
-                raise ValueError("Requires Lenovo 83E1 and acpi_call")
+                raise ValueError("Requires Lenovo 8APU1 and acpi_call")
             # Writing the profile behind the kernel's back would fight power-profiles-daemon and Steam.
             if target is not None and kernel_profile() is not None:
                 raise ValueError("The system manages the power profile. Change it in Steam's Performance settings.")
