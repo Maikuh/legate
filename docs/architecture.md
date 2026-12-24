@@ -13,19 +13,22 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 
 ## Code map
 
-| Path                                                                | Role                                                                                                                                                                   |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main.py`                                                           | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, startup fan restore.                                       |
-| `py_modules/legion_native.py`                                       | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw.                         |
-| `py_modules/legion_usb.py`                                          | Direct USB transport (libusb through ctypes), rear-mapping table operations, OS mode handling. Also a diagnostic CLI (`sudo python3 py_modules/legion_usb.py --help`). |
-| `py_modules/legion_fan.py`                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                         |
-| `py_modules/legion_power.py`                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                              |
-| `py_modules/legion_boost.py`                                        | Boost headroom above Steam's TDP limit.                                                                                                                                |
-| `py_modules/legion_input.py`                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                           |
-| `src/store.ts`                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                           |
-| `src/index.tsx`                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                         |
-| `src/Controller.tsx` · `Device.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; cooling; virtual gamepad.                                                                       |
-| `tests/test_*.py` · `tests/test-ui.mjs`                             | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend.          |
+| Path                                                                                | Role                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `main.py`                                                                           | Decky entry point. RPCs under one asyncio `LOCK`, device discovery, settings snapshot, writes, preferences, and the fan, boost and ring loops.                                                    |
+| `py_modules/legion_native.py`                                                       | Controller configuration protocol: field table, packet encoding, decoding, validation and the read → write → readback transaction over hidraw.                                                    |
+| `py_modules/legion_usb.py`                                                          | Direct USB transport (libusb through ctypes): claiming the vendor interface, exchanging reports, and cutting operations short on unload.                                                          |
+| `py_modules/legion_rear.py`                                                         | Rear-mapping table operations, OS mode handling, verified firmware versions and recovery files.                                                                                                   |
+| `py_modules/legion_buttons.py`                                                      | Button codes shared by the modules above, the virtual gamepad and the diagnostic.                                                                                                                 |
+| `tools/legate-diagnostic.py`                                                        | Command-line controller diagnostic and mapping recovery. Not part of the install archive.                                                                                                         |
+| `py_modules/legion_fan.py`                                                          | Lenovo ACPI profile and fan table, Legion Space's curve model.                                                                                                                                    |
+| `py_modules/legion_power.py`                                                        | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                                                         |
+| `py_modules/legion_boost.py`                                                        | Boost headroom above Steam's TDP limit.                                                                                                                                                           |
+| `py_modules/legion_input.py`                                                        | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                                                      |
+| `src/store.ts`                                                                      | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                                                      |
+| `src/index.tsx`                                                                     | Panel shell: sections in order, footer with firmware versions.                                                                                                                                    |
+| `src/Controller.tsx` · `Device.tsx` · `Battery.tsx` · `Cooling.tsx` · `Virtual.tsx` | Back buttons and analog settings; driver controls, lighting and power; battery readout; cooling; virtual gamepad. `Message.tsx` shows what the last change to a setting reported, right under it. |
+| `tests/test_*.py` · `tests/test-ui.mjs`                                             | Python tests against simulated sysfs, hidraw, USB and ACPI; UI flow test that renders the compiled bundle with stub Decky components and a simulated backend.                                     |
 
 ## Where each setting comes from
 
@@ -47,14 +50,15 @@ Sections only appear when their interface exists.
 
 ## Write rules
 
-Every hardware write follows the same pattern, and tests enforce it.
+Writes to the controller's configuration interface and the fan table follow this pattern, and tests enforce it. Other ACPI and power-limit writes are read back but carry no token. Settings the kernel driver exposes in sysfs are written once and reread for the panel; the driver does not confirm that the controller took them.
 
 1. **Read first.** A write carries the token (raw bytes) of the record the user saw. If the device now holds something else, the write is refused and the user is asked to read again.
 2. **One SET.** A SET is never repeated automatically and never resent through another transport, because the first one may have succeeded.
 3. **Read back.** The write only counts when a fresh read returns exactly the written value. Readback GETs may retry (60 ms, 0.3 s, 0.6 s); the SET does not.
 4. **Confirm elsewhere when needed.** After the button-layout SET the controller stops answering on the claimed interface, so that record is confirmed on a new session after 1 s (`CONFIRM_ON_NEW_SESSION`). An acknowledged write whose readback fails gets the same one fresh-session check before it is reported as unverified.
 5. **Unknown formats are read only.** A record that does not decode (an unexpected zero curve, an unknown layout value, a mapping with a target outside the action list) is shown read-only or hidden, never written.
-6. **One writer.** All RPCs share one lock, so the startup fan restore, telemetry polling and user writes never interleave on the ACPI buffer or the controller.
+6. **One writer.** RPCs that touch the controller or ACPI share one lock with the fan and boost loops, so they never interleave. Two things run outside it: the battery readout (sysfs only) and the ring loop, which must not miss Steam's fade while a panel call holds the lock and only uses the LED's sysfs files.
+7. **One session per save.** Analog changes are saved together, because every claim of the interface pauses controller input. If a write fails, the rest are not sent.
 
 ## Controller transport
 
@@ -64,13 +68,17 @@ On a GET timeout, a settings read falls back to **Direct USB**: Legate claims on
 
 - reading controller settings is explicit (_Load controller settings_) or opt-in once per session (_Read when panel opens_);
 - the right-gyro row in the regular settings refresh reads over hidraw only and is hidden on timeout instead of falling back;
-- writes use the transport that produced the current record.
+- writes use the transport that produced the current record, except rear mappings, which are always edited over Direct USB.
 
 A source-only kernel patch that would let those replies through was drafted during research but never built, installed or committed; it is not needed.
 
 ### Controller OS mode
 
 The controller's own Windows/Linux mode is separate from the host OS, XInput mode and the FPS switch. Firmware mappings only emit on the Xbox pad in Windows mode. A driver rebind can reset the mode to Linux; the source of every reset is not known. Before its own Direct USB operations Legate samples the mode and, if Windows was active and Linux appears after release on the same device, requests Windows again and verifies it. There is no background enforcement and no reset when the panel closes.
+
+### Verified firmware for rear mappings
+
+`REAR_FIRMWARE` in `legion_rear.py` lists the controller firmware versions whose mapping writes were checked on hardware. On any other version the mappings stay read-only. `tools/legate-check.py` carries a copy, since it runs on its own, and a test keeps the two equal. Add a version only after `tools/legate-diagnostic.py --test-rear` passed on it.
 
 ### InputPlumber
 
@@ -88,7 +96,7 @@ When the kernel exposes a platform profile, power-profiles-daemon and Steam's pe
 
 `steamos-manager` owns the TDP. Its device file for the 83E1 uses `lenovo-wmi-other-0` in the Custom profile: each time Steam sets a TDP it writes that value to `ppt_pl1_spl`, `ppt_pl2_sppt` and `ppt_pl3_fppt`, and it reads back only `ppt_pl1_spl` (read from its source, commit `2c51fc82`). Legate therefore never writes `ppt_pl1_spl` or switches the profile. `legion_boost.py` adds the chosen headroom to the other two, capped at the firmware's maximums, with SPL ≤ SPPT ≤ FPPT.
 
-While a boost is on, `boost_loop` checks every 2 s, under the lock:
+While a boost is on, `boost_loop` checks every 2 s, under the lock (it sleeps while boost is off):
 
 - It writes only when each limit holds Steam's flat value or one Legate left there. Anything else belongs to another tool and stays.
 - Every write is read back. Three failures in a row, or more than five re-applications at the same TDP within a minute (another tool resetting the limits), stop it until a boost setting changes.
@@ -96,10 +104,20 @@ While a boost is on, `boost_loop` checks every 2 s, under the lock:
 
 ## Preferences and startup work
 
-Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored), `boost_slow` and `boost_fast` (watts above the TDP), and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
+Preferences live in `$DECKY_PLUGIN_SETTINGS_DIR/prefs.json`: `auto_load`, `fan_restore`, `ring_restore`, `light_controls`, `fan_original` (the first fan table read that is not a Legion Space curve, so the firmware's own table can be restored; _Forget firmware default_ clears a wrong one), `fan_custom` (the last saved curve that is neither a preset nor the firmware's), `boost_slow` and `boost_fast` (watts above the TDP), and `fan_saved` (the last verified curve write, cleared when that was the firmware's own table).
 
-`_main` starts the fan restore loop. While _Restore my curve at startup_ is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts raised before the frontend has loaded are queued (last three) and handed over by the `frontend_ready` RPC it calls at load.
+The file is replaced atomically through a new temporary file, and links in the settings folder are not followed: the desktop user may own that folder while Legate runs as root.
+
+`_main` starts the fan restore, boost and ring loops. A failed check is logged and the loop goes on. While _Restore my curve at startup_ is on it checks every 10 s, under the lock, for firmware Custom with full speed off and compares the table with `fan_saved`. The first time after boot it writes the saved curve if they differ; afterwards only when the table has gone back to the firmware's own (`fan_original`, or any table that is not a Legion Space curve when that is unknown), so it never overwrites another tool's curve. Every write is verified by readback and logged. A failed write stops the loop until the next boot or until the toggle is turned on again. Its status reaches the panel through the telemetry RPC. Writes and failures also raise a Steam toast: the backend emits a `toast` event, which the frontend registers for when Decky loads the plugin (not when the panel opens). Toasts stay queued (last three) until the frontend confirms each with `toast_shown`; the `frontend_ready` RPC it calls at load hands over the rest, so one raised while Steam restarts is not lost.
+
+### Ring restore
+
+`ring_loop` polls the rings' cached brightness every second to remember the value from before Steam's fade to 0. After a wake it polls five times a second, waits until the driver has bound again, asks the controller for its real brightness and fades back in if that is 0, up to three times. The measurements behind the timing are in [hardware-record.md](hardware-record.md#sleep-and-wake).
+
+### Unloading
+
+Decky kills a plugin 5 seconds after asking it to stop. `_unload` therefore first sets `STOPPING`, which makes a running controller operation stop at its next `checkpoint()` and shortens its waits, then hands back the power limits and the grabbed gamepad, and finally waits for the operation to release the interface and restore the OS mode. A mapping that was already sent is not rolled back; its recovery file is in `/var/tmp`.
 
 ## Errors
 
-Decky Loader's frontend reads `error.error` while its backend sends `error.message`, so plugin exceptions arrive without a message. `store.ts` takes the last line of `pythonTraceback` instead, and every failing RPC is logged with its traceback through `decky.logger`.
+Decky Loader's frontend reads `error.error` while its backend sends `error.message`, so plugin exceptions arrive without a message. `store.ts` takes the last line of `pythonTraceback` instead, the panel shows it under the setting it belongs to, and every failing RPC is logged with its traceback through `decky.logger`.

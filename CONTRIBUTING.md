@@ -18,8 +18,14 @@ Build, test and packaging commands are in the README's [Development](README.md#d
 Before opening a pull request, run the same checks as CI:
 
 ```bash
-pnpm exec tsc --noEmit && pnpm run build && node tests/test-ui.mjs && python3 -m unittest
+pnpm lint && pnpm fmt:check && pnpm exec tsc --noEmit && pnpm run build && node tests/test-ui.mjs && python3 -m unittest
 ```
+
+```bash
+ruff check . && mypy && python3 scripts/package.py
+```
+
+Ruff and mypy come from `requirements-dev.txt` (see [Build and test](README.md#build-and-test)). CI runs the Python tests on 3.12 and 3.14.
 
 ## Pull requests
 

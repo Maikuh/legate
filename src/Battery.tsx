@@ -1,6 +1,6 @@
 import { Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect } from "react";
-import { rpc, update, useStore } from "./store";
+import { getState, rpc, update, useStore } from "./store";
 
 // Reads sysfs only, so it polls without waiting for the backend lock.
 function useBattery() {
@@ -8,7 +8,8 @@ function useBattery() {
     let stopped = false;
     const tick = async () => {
       try {
-        update({ battery: await rpc.battery() });
+        const battery = await rpc.battery();
+        if (JSON.stringify(battery) !== JSON.stringify(getState().battery)) update({ battery });
       } catch {
         update({ battery: {} });
       }
@@ -24,7 +25,7 @@ function useBattery() {
 
 export function Battery() {
   useBattery();
-  const { battery } = useStore();
+  const battery = useStore((s) => s.battery);
   const charge = [
     battery.capacity !== undefined && `${battery.capacity}%`,
     battery.status,

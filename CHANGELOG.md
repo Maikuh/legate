@@ -4,6 +4,33 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- _Cooling_ and _Virtual gamepad_ can be hidden again after opening them.
+- _Forget firmware default_ in the fan curve editor, for when another tool's curve was recorded as the firmware's.
+
+### Changed
+
+- Legate no longer checks the power limits every two seconds while boost is off.
+- Saving several trigger, dead zone and curve changes reconnects the controller once instead of once per setting.
+- `legate-check.py` shows the controller firmware and whether back buttons can be remapped on it.
+- Changing one setting reads back only what it affects, so it no longer queries every controller setting twice.
+
+### Fixed
+
+- Saving a preference no longer follows links planted in the settings folder, and a damaged preferences file no longer breaks the panel.
+- After the virtual gamepad stopped with an error, _Windows mode_ refused to switch until Legate was restarted.
+- Notifications raised while Steam restarts its interface are shown once it is back.
+- Closing or updating Legate during a controller read or write now cuts it short and hands the controller back, instead of risking Decky killing it halfway.
+- An unexpected error no longer stops _Restore my curve at startup_, _Restore brightness after sleep_ or boost until Legate restarts.
+- Back buttons stay editable when the kernel driver passes the controller's replies through.
+- Back-button edits keep only the last five recovery files in `/var/tmp`, in a format `--restore-rear` accepts.
+- Moving _Brightness_ and _Speed_ within half a second of each other lost the first change.
+- Errors appear under the setting that failed instead of at the bottom of the panel.
+- The panel says when no controller was found, and shows power and fan switches the firmware did not answer for as unavailable instead of hiding them.
+- _Firmware default_ is no longer offered as an empty fan curve before Legate has seen the firmware's own.
+- The custom colour picker follows a colour changed by Steam or another program.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

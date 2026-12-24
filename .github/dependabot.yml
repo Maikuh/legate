@@ -9,6 +9,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+    groups:
+      python:
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /
     schedule:

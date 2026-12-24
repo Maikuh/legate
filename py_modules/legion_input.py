@@ -6,10 +6,9 @@ import struct
 import threading
 import time
 from fcntl import ioctl
-from pathlib import Path
 
-KEYS = dict(A=304,B=305,X=307,Y=308,LB=310,RB=311,View=314,Menu=315,
-            Guide=316,L3=317,R3=318)
+from legion_buttons import KEYS
+
 HAT = {"Up":(17,-1),"Down":(17,1),"Left":(16,-1),"Right":(16,1)}
 BUTTONS = [*KEYS,*HAT,"LT","RT"]
 AXES = [0,1,2,3,4,5,16,17]
@@ -98,6 +97,7 @@ class Relay:
         self.worker = None
         self.stop = threading.Event()
         self.status = "Stopped"
+        self.error = ""
 
     def close(self):
         self.stop.set()
@@ -110,6 +110,7 @@ class Relay:
         self.close()
         self.stop.clear()
         self.status = "Starting"
+        self.error = ""
         ready = threading.Event()
         self.worker = threading.Thread(target=self.run,args=(node,ready),daemon=True)
         self.worker.start()
@@ -117,7 +118,7 @@ class Relay:
             self.close()
             raise RuntimeError("Input startup timed out")
         if self.status!="Active":
-            raise RuntimeError(self.status)
+            raise RuntimeError(self.error or "Input worker stopped")
 
     def run(self,node,ready):
         try:
@@ -140,10 +141,10 @@ class Relay:
                 self.status = "Active"
                 ready.set()
                 self.stream(fd,dst.fileno(),keys,axes)
-            self.status = "Stopped"
         except Exception as exc:
-            self.status = "Stopped · "+str(exc)
+            self.error = str(exc) or type(exc).__name__
         finally:
+            self.status = "Stopped"
             ready.set()
 
     def stream(self,fd,dst,keys=None,axes=None):

@@ -1,18 +1,20 @@
-// Dev-only preview. Usage: NODE_PATH=<dir with react, react-dom, esbuild> node preview/build.mjs
-import { createRequire } from "node:module";
+// Dev-only preview of dist/index.js with a simulated backend. Usage: pnpm run preview
 import path from "node:path";
-const require = createRequire(path.join(process.env.NODE_PATH, "x.js"));
-const esbuild = require("esbuild");
-const here = path.dirname(new URL(import.meta.url).pathname);
+import * as esbuild from "esbuild";
+
+const here = import.meta.dirname;
 await esbuild.build({
   entryPoints: [path.join(here, "main.jsx")],
   bundle: true,
   format: "esm",
   outfile: path.join(here, "bundle.js"),
   jsx: "automatic",
-  nodePaths: [process.env.NODE_PATH],
   define: { "process.env.NODE_ENV": '"development"' },
   logLevel: "warning",
-  alias: { react: path.join(process.env.NODE_PATH, "react") },
 });
-console.log("preview/bundle.js built");
+
+if (process.argv.includes("--serve")) {
+  const context = await esbuild.context({});
+  const { port } = await context.serve({ servedir: here, host: "127.0.0.1", port: 8766 });
+  console.log(`Preview at http://127.0.0.1:${port}/ (see the scenarios in preview/mock.js)`);
+}

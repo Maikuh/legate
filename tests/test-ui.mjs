@@ -31,9 +31,16 @@ const record = (name) =>
     ? { values: [rear[name]], token: token(name, [rear[name]]), transport: "usb", rear: true }
     : { values: analog[name], token: token(name, analog[name]), transport: "usb" };
 const calls = [];
-let boostFast = "0";
+let boostFast = "0",
+  brightness = "50",
+  speed = "40",
+  color = "Ice",
+  colorRgb = "0 180 255",
+  changeError = "",
+  fanOriginal = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115];
 const api = {
   frontend_ready: () => ["Restored your saved fan curve."],
+  toast_shown: () => null,
   settings: () => [
     { id: "rumble_intensity", label: "Rumble", value: "high", options: ["off", "low", "medium", "high"] },
     { id: "enabled", label: "Rings", value: "true", options: ["false", "true"], light: true },
@@ -44,8 +51,14 @@ const api = {
       options: ["monocolor", "breathe", "chroma", "rainbow"],
       light: true,
     },
-    { id: "speed", label: "Speed", value: "40", options: ["0", "20", "40", "60", "80", "100"], light: true },
-    { id: "brightness", label: "Brightness", value: "50", options: ["0", "10", "20", "30", "40", "50"], light: true },
+    { id: "speed", label: "Speed", value: speed, options: ["0", "20", "40", "60", "80", "100"], light: true },
+    {
+      id: "brightness",
+      label: "Brightness",
+      value: brightness,
+      options: ["0", "10", "20", "30", "40", "50"],
+      light: true,
+    },
     { id: "left_handle/imu_enabled", label: "Left gyro", value: "true", options: ["false", "true"] },
     { id: "right_gyro", label: "Right gyro", value: "true", options: ["false", "true"] },
     {
@@ -54,8 +67,8 @@ const api = {
       value: "10",
       options: ["5", "10", "15", "30", "45", "60", "0"],
     },
-    { id: "color", label: "Color", value: "Ice", options: ["Ice", "Red", "Custom"], light: true },
-    { id: "color_rgb", label: "Custom color", value: "0 180 255", options: [], light: true },
+    { id: "color", label: "Color", value: color, options: ["Ice", "Red", "Custom"], light: true },
+    { id: "color_rgb", label: "Custom color", value: colorRgb, options: [], light: true },
     {
       id: "charge_limit",
       label: "Limit charging to 80%",
@@ -115,13 +128,22 @@ const api = {
       : []),
   ],
   change: (id, value) => {
+    if (changeError) {
+      const err = new Error();
+      err.pythonTraceback = "Traceback\nOSError: " + changeError + "\n";
+      throw err;
+    }
+    if (id === "brightness") brightness = value;
+    if (id === "speed") speed = value;
     if (id === "effect") effect = value;
     if (id === "boost_fast") boostFast = value;
     if (id === "controller_os") mode = value;
     if (id === "pref/auto_load") autoLoad = value === "true";
     if (id === "pref/fan_restore") fanRestore = value === "true";
     if (id === "pref/light_controls") lightControls = value === "true";
-    return "";
+    if (id === "fan_original") fanOriginal = [];
+    const only = { brightness: ["brightness"], speed: ["speed"] }[id];
+    return { message: "", rows: only ? api.settings().filter((r) => only.includes(r.id)) : null };
   },
   thermal: () => firmwareProfile,
   battery: () => ({
@@ -146,7 +168,7 @@ const api = {
     points && points[0] === 44 && points[1] === 44 && (fanCustom = points),
     {
       points: fanPoints,
-      original: [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+      original: fanOriginal,
       custom: fanCustom,
       rpm: 75,
       labels: [45, 50, 55, 63, 69, 72, 75, 80, 83],
@@ -168,6 +190,16 @@ const api = {
     ...Object.fromEntries([...Object.keys(rear), ...Object.keys(analog)].map((n) => [n, record(n)])),
     "Left Curve": { values: [0, 0, 0, 0], token: "z", transport: "usb", readonly: true },
   }),
+  analog: (changes, transport) => {
+    assert.equal(transport, "usb");
+    return Object.fromEntries(
+      changes.map(([name, values, expected]) => {
+        assert.equal(expected, record(name).token, "stale token sent for " + name);
+        analog[name] = values;
+        return [name, record(name)];
+      }),
+    );
+  },
   firmware: (name, values, expected, transport) => {
     assert.equal(transport, "usb");
     assert.equal(expected, record(name).token, "stale token sent for " + name);
@@ -236,12 +268,13 @@ assert.deepEqual(
   [["Legate", "Restored your saved fan curve."]],
   "toast queued before load is shown",
 );
-listeners.toast("Re-applied your saved curve after the firmware reset it.");
+listeners.toast(7, "Re-applied your saved curve after the firmware reset it.");
 assert.equal(
   toasts.at(-1).body,
   "Re-applied your saved curve after the firmware reset it.",
   "emitted toast is shown while the panel is closed",
 );
+assert.deepEqual(calls.at(-1), ["toast_shown", 7], "a shown toast is confirmed to the backend");
 plugin.onDismount();
 assert.equal(listeners.toast, undefined, "listener removed on unload");
 
@@ -541,6 +574,7 @@ byLabel("Right stick dead zone").props.onChange(5);
 assert.equal(button("Save 2 changes").type, "ButtonItem");
 await button("Save 2 changes").props.onClick();
 await flush();
+assert.equal(calls.filter((c) => c[0] === "analog").length, 1, "one call saves every change");
 assert.deepEqual(analog["Left Trigger"], [40, 41]);
 assert.deepEqual(analog["Right Dead zone"], [5]);
 assert.ok(button("Restore first reading"));
@@ -581,7 +615,81 @@ byLabel("Change lighting in Legate").props.onChange(true);
 await flush();
 assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "pref/light_controls", "true"]);
 assert.ok(byLabel("Brightness"), "lighting controls shown");
+// Two sliders moved within one debounce window both reach the backend, each once.
+effect = "breathe";
+await button("Refresh").props.onClick();
+await flush();
+calls.length = 0;
+byLabel("Brightness").props.onChange(20);
+byLabel("Brightness").props.onChange(10);
+byLabel("Speed").props.onChange(80);
+await button("Refresh").props.onClick();
+assert.equal(byLabel("Brightness").props.value, 10, "a refresh does not undo a slider being moved");
+await new Promise((r) => setTimeout(r, 450));
+await flush();
+assert.deepEqual(
+  calls.filter((c) => c[0] === "change"),
+  [
+    ["change", "brightness", "10"],
+    ["change", "speed", "80"],
+  ],
+);
+assert.equal(calls.filter((c) => c[0] === "settings").length, 1, "a change that returns its rows needs no full read");
+assert.deepEqual([byLabel("Brightness").props.value, byLabel("Speed").props.value], [10, 80]);
+
+// The picker's draft gives way when another program changes the colour.
+color = "Custom";
+colorRgb = "10 20 30";
+await button("Refresh").props.onClick();
+await flush();
+byLabel("Hue").props.onChange(300);
+await new Promise((r) => setTimeout(r, 450));
+await flush();
+assert.equal(byLabel("Hue").props.value, 300, "kept after its own write");
+color = "Red";
+colorRgb = "255 0 0";
+await button("Refresh").props.onClick();
+await flush();
+assert.equal(colorRow().props.selectedOption, "Red");
+assert.ok(!byLabel("Hue"));
+
+// A failure is shown right under its setting and goes away on Refresh.
+changeError = "Full fan speed not confirmed by firmware";
+await byLabel("Full fan speed").props.onChange(true);
+await flush();
+const shown = render().filter((e) => e.type === "ToggleField" || e.props.description === changeError);
+assert.equal(shown[shown.findIndex((e) => e.props.label === "Full fan speed") + 1].props.description, changeError);
+changeError = "";
+await button("Refresh").props.onClick();
+await flush();
+assert.ok(!render().some((e) => /not confirmed/.test(e.props.description || "")));
+
+// Without a known firmware table there is no empty curve to pick.
+await button("Edit fan curve").props.onClick();
+await flush();
+await button("Forget firmware default").props.onClick();
+await flush();
+assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "fan_original", "forget"]);
+await button("Edit fan curve").props.onClick();
+await flush();
+assert.ok(!curve().props.rgOptions.some((o) => o.data === "Firmware default"));
+assert.ok(!button("Forget firmware default"));
+
+// Failed firmware reads are visible, Cooling can be closed again, and missing hardware is explained.
+const everything = api.settings;
+api.settings = () =>
+  everything().map((r) => (["charge_limit", "full_speed"].includes(r.id) ? { ...r, unavailable: true } : r));
+await button("Refresh").props.onClick();
+await flush();
+for (const label of ["Limit charging to 80%", "Full fan speed"])
+  assert.equal(byLabel(label).props.children, "Unavailable");
+button("Hide power and fan settings").props.onClick();
+assert.ok(button("Show power and fan settings"));
+api.settings = () => everything().filter((r) => r.section === "Prefs" || r.section === "Power");
+await button("Refresh").props.onClick();
+await flush();
+assert.match(render().find((e) => e.type === "Field").props.description, /No Legion controller found/);
 console.log(
-  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle",
+  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle, separate sliders, inline errors, empty states",
 );
 process.exit(0); // the Cooling readout and Battery section keep polling while open

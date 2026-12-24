@@ -1,5 +1,6 @@
 import { ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, SliderField, ToggleField } from "@decky/ui";
 import { useEffect, type ReactElement } from "react";
+import { Message } from "./Message";
 import {
   FirmwareRecord,
   Setting,
@@ -87,19 +88,22 @@ async function load() {
   });
 }
 
-async function write(name: string, values: Values) {
-  const current = getState().records[name];
+async function save(task: () => Promise<Record<string, FirmwareRecord>>) {
   try {
-    const result = await rpc.firmware(name, values, current.token, current.transport);
+    const saved = await task();
     const { records, drafts } = getState();
-    update({ records: { ...records, [name]: result }, drafts: { ...drafts, [name]: result.values } });
-    return true;
+    const values = Object.fromEntries(Object.entries(saved).map(([k, r]) => [k, r.values]));
+    update({ records: { ...records, ...saved }, drafts: { ...drafts, ...values } });
   } catch (e) {
     // Never keep editing on top of an unverified write.
     update({ records: {}, drafts: {}, loaded: false, firmwareNote: errorText(e) });
-    return false;
   }
 }
+
+const write = (name: string, values: Values) => {
+  const { token, transport } = getState().records[name];
+  return save(async () => ({ [name]: await rpc.firmware(name, values, token, transport) }));
+};
 
 async function assign(key: string, target: string) {
   await run("Map " + key, async () => {
@@ -122,9 +126,14 @@ async function setLayout(swapped: boolean) {
 async function applyAnalog() {
   await run("analog", async () => {
     update({ firmwareNote: "" });
-    for (const name of changed()) {
-      if (!(await write(name, getState().drafts[name]))) break;
-    }
+    const { records, drafts } = getState();
+    const names = changed();
+    await save(() =>
+      rpc.analog(
+        names.map((n) => [n, drafts[n], records[n].token]),
+        records[names[0]].transport,
+      ),
+    );
     await refreshSettings();
   });
 }
@@ -171,7 +180,7 @@ function BackButton({
   if (!record?.rear) {
     return (
       <PanelSectionRow>
-        <Field label={name} description={record ? "Read only on this firmware" : "No reading"}>
+        <Field label={name} description={record ? "Read only: not verified on this controller firmware" : "No reading"}>
           {NAMES[value] || value || "—"}
         </Field>
       </PanelSectionRow>
@@ -227,7 +236,9 @@ function Slider({
 }
 
 function Analog({ busy }: { busy: boolean }) {
-  const { records, drafts, original } = useStore();
+  const records = useStore((s) => s.records);
+  const drafts = useStore((s) => s.drafts);
+  const original = useStore((s) => s.original);
   const num = (name: string) => (drafts[name] || []).map(Number);
   const rows: ReactElement[] = [];
   for (const side of ["Left", "Right"]) {
@@ -431,6 +442,7 @@ function AutoLoad({ row, busy }: { row: Setting; busy: boolean }) {
           onChange={(on) => changeSetting(row.id, String(on))}
         />
       </PanelSectionRow>
+      <Message id={row.id} />
     </PanelSection>
   );
 }
@@ -446,7 +458,10 @@ export function Controller({
   manager?: Setting;
   autoLoad?: Setting;
 }) {
-  const { loaded, busy, records, firmwareNote } = useStore();
+  const loaded = useStore((s) => s.loaded);
+  const busy = useStore((s) => s.busy);
+  const records = useStore((s) => s.records);
+  const firmwareNote = useStore((s) => s.firmwareNote);
   const idle = !busy;
   const wanted = autoLoad?.value === "true";
   const hasFirmware = !!firmware;
@@ -493,6 +508,7 @@ export function Controller({
     <>
       <PanelSection title="Back buttons">
         {mode && <ModeToggle row={mode} busy={locked} />}
+        <Message id="controller_os" />
         {firmware &&
           loaded &&
           REAR.map((key) => (

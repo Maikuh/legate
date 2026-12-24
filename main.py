@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import os
 from pathlib import Path
 import sys
@@ -9,13 +9,17 @@ import legion_input as pad
 import legion_fan as fan
 import legion_native as native
 import legion_power as power
+import legion_rear
 import legion_usb
+from legion_buttons import ACTIONS, LEFT, NAMES
 sys.path.pop(0)
 import functools
 import json
 import logging
+import secrets
 import stat
 import time
+from typing import Any
 
 try:
     import decky
@@ -70,6 +74,7 @@ COLORS = {"Ice": "0 180 255", "Blue": "0 60 255", "Cyan": "0 255 255", "Teal": "
           "Amber": "255 95 0", "Red": "255 0 0", "Pink": "255 60 150", "Magenta": "255 0 255",
           "Violet": "155 50 255", "Purple": "90 0 255", "White": "255 255 255"}
 CUSTOM = "Custom"
+COLOR_KEYS = {"color", "color_rgb"}
 LOCK = asyncio.Lock()
 
 
@@ -128,10 +133,16 @@ def legacy():
     return matches[0] if len(matches) == 1 else None
 
 
-def controls():
+def controls(only=None):
+    """Driver settings by key. Reading one can make the driver query the controller, so `only` limits it."""
+    def wanted(*keys):
+        return only is None or any(key in only for key in keys)
+
     rows = {}
     for base, fields in discover():
         for key, (label, choices) in fields.items():
+            if not wanted(key):
+                continue
             path = base / key
             try:
                 current = path.read_text().strip()
@@ -146,7 +157,7 @@ def controls():
                     rows[key] = (path, label, current, options)
             except OSError:
                 continue
-        if fields is FIELDS and "auto_sleep" not in rows:
+        if fields is FIELDS and "auto_sleep" not in rows and wanted("auto_sleep"):
             try:
                 path = base / "left_handle/auto_sleep_time"
                 current = path.read_text().strip()
@@ -155,7 +166,7 @@ def controls():
                 rows["auto_sleep"] = (path, "Sleep after (minutes)", current, options)
             except OSError:
                 pass
-        if fields is LIGHT:
+        if fields is LIGHT and wanted(*COLOR_KEYS):
             try:
                 if (base / "multi_index").read_text().split() == ["red","green","blue"]:
                     path = base / "multi_intensity"
@@ -168,9 +179,7 @@ def controls():
     return rows
 
 
-REAR = {"Y1":(3,28),"Y2":(3,29),"Y3":(4,30),"M2":(4,33),"M3":(4,34)}
-ACTIONS = dict(zip("Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(),
-                   [0,*range(3,17),*range(18,26),35,36]))
+REAR = {name: (3 if code in LEFT else 4, code) for name, code in native.REAR.items()}
 POINTS = {"Linear":(24,24,8,8),"Precision":(24,20,8,4),"Quick":(24,28,8,12)}
 NATIVE = {k:list(ACTIONS) for k in REAR}
 for side in ("Left","Right"):
@@ -205,7 +214,8 @@ def reports(key, value):
 def write(key, value):
     if not isinstance(key,str) or not isinstance(value,str):
         raise ValueError("Expected setting and value")
-    rows = controls()
+    # Legacy presets are refused when the driver offers lighting itself.
+    rows = controls({key, "effect"} if key=="preset" else {key})
     if key in rows:
         path, _, _, options = rows[key]
         if key == "color_rgb":
@@ -270,15 +280,23 @@ def right_gyro():
         return None
 
 
+def driver_rows(only=None):
+    return [dict(id=k,label=l,value=v,options=o,light=k in LIGHT or k in COLOR_KEYS)
+            for k,(_,l,v,o) in controls(only).items()]
+
+
+def gyro_rows():
+    right = right_gyro()
+    return [dict(id="right_gyro",label="Right gyro",value=right,options=["false","true"],light=False)] if right else []
+
+
 def snapshot():
-    rows = controls()
     result = []
-    for k,(_,l,v,o) in rows.items():
-        result.append(dict(id=k,label=l,value=v,options=o,light=k in LIGHT or k.startswith("color")))
-        if k=="left_handle/imu_enabled":
-            right = right_gyro()
-            if right:
-                result.append(dict(id="right_gyro",label="Right gyro",value=right,options=["false","true"],light=False))
+    rows = driver_rows()
+    for row in rows:
+        result.append(row)
+        if row["id"]=="left_handle/imu_enabled":
+            result.extend(gyro_rows())
     info = versions()
     if info:
         result.append(dict(id="versions",label="Firmware",value=info,options=[],section="Info"))
@@ -287,7 +305,7 @@ def snapshot():
                       for k,v in NATIVE.items())
         result.append(dict(id="layout",label="Legion ↔ Menu/View",value="",
                            options=["Standard","Swapped"],light=False))
-        if "effect" not in rows:
+        if "effect" not in {row["id"] for row in rows}:
             result.append(dict(id="preset",label="Overwrite lighting profile 3",
                                value="", options=["Off","Ice","Pulse","Chroma","Rainbow"],light=True))
     return result
@@ -299,7 +317,7 @@ RELAY = pad.Relay()
 def controller_mode():
     if not fan.supported(SYS):
         raise ValueError("Requires Lenovo 83E1")
-    path=legion_usb.mode_node(SYS)
+    path=legion_rear.mode_node(SYS)
     mode=path.read_text().strip()
     if mode not in ("linux","windows"):
         raise ValueError("Unknown controller OS mode")
@@ -316,7 +334,7 @@ def controller_mode():
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
-PREFS = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
+PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "light_controls": False, "fan_original": [], "fan_saved": [],
          "fan_custom": [], "boost_slow": 0, "boost_fast": 0}
 
 
@@ -329,15 +347,33 @@ def read_prefs():
         saved = json.loads(prefs_file().read_text())
     except (OSError, ValueError):
         saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
     return {k: saved[k] if type(saved.get(k)) is type(v) else v for k, v in PREFS.items()}
 
 
 def write_pref(key, value):
     path = prefs_file()
+    data = json.dumps({**read_prefs(), key: value}).encode()
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({**read_prefs(), key: value}))
-    temp.replace(path)
+    # The desktop user may own this folder, so root must not follow a link planted in it.
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    temp = f".{path.name}.{secrets.token_hex(8)}"
+    try:
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=folder)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp, path.name, src_dir_fd=folder, dst_dir_fd=folder)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(temp, dir_fd=folder)
+            raise
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 KERNEL_PROFILES = {"low-power": "Quiet", "quiet": "Quiet", "balanced": "Balanced",
@@ -403,9 +439,9 @@ def input_manager(proc=Path("/proc")):
 
 
 # The firmware reloads its default curve at boot. Legion Space replays its saved curve from a settings getter, not at boot.
-RESTORE = {"restored": False, "blocked": False, "note": "", "toast": ""}
-# Toasts raised before the frontend has loaded wait here until it asks for them.
-TOASTS = {"ready": False, "queue": []}
+RESTORE: dict[str, Any] = {"restored": False, "blocked": False, "note": "", "toast": ""}
+# Toasts stay queued until the frontend confirms showing them: Steam restarts it without restarting this process.
+TOASTS: dict[str, Any] = {"ready": False, "queue": [], "last_id": 0}
 RESTORE_POLL = 10
 
 
@@ -455,24 +491,39 @@ def restore_step():
 
 
 async def notify(body):
+    TOASTS["last_id"] += 1
+    TOASTS["queue"] = (TOASTS["queue"] + [[TOASTS["last_id"], body]])[-3:]
     if TOASTS["ready"] and decky:
-        await decky.emit("toast", body)
-    else:
-        TOASTS["queue"] = (TOASTS["queue"] + [body])[-3:]
+        await decky.emit("toast", TOASTS["last_id"], body)
+
+
+async def forever(name, check, wait):
+    """Repeats a background check; no failure may end it, and a repeating one is logged once."""
+    logged_error = None
+    while True:
+        try:
+            await check()
+            logged_error = None
+        except Exception as exc:
+            if repr(exc) != logged_error:
+                expected = isinstance(exc, (OSError, ValueError))
+                LOG.warning("%s check failed: %s", name, exc, exc_info=not expected)
+            logged_error = repr(exc)
+        await wait()
+
+
+async def restore_check():
+    if RESTORE["blocked"] or not fan.available(SYS):
+        return
+    async with LOCK:
+        await asyncio.to_thread(restore_step)
+    if RESTORE["toast"]:
+        body, RESTORE["toast"] = RESTORE["toast"], ""
+        await notify(body)
 
 
 async def restore_loop():
-    while True:
-        if not RESTORE["blocked"] and fan.available(SYS):
-            async with LOCK:
-                try:
-                    await asyncio.to_thread(restore_step)
-                except (OSError, ValueError) as exc:
-                    LOG.warning("Fan restore check failed: %s", exc)
-            if RESTORE["toast"]:
-                body, RESTORE["toast"] = RESTORE["toast"], ""
-                await notify(body)
-        await asyncio.sleep(RESTORE_POLL)
+    await forever("Fan restore", restore_check, lambda: asyncio.sleep(RESTORE_POLL))
 
 
 BOOST = boost.Boost()
@@ -484,15 +535,26 @@ def boost_offsets():
     return [prefs[key] if prefs[key] in boost.CHOICES else 0 for key in ("boost_slow", "boost_fast")]
 
 
-async def boost_loop():
-    while True:
-        async with LOCK:
-            try:
-                if boost.supported(SYS):
-                    await asyncio.to_thread(BOOST.step, SYS, *boost_offsets())
-            except (OSError, ValueError) as exc:
-                LOG.warning("Boost check failed: %s", exc)
+# Set when a boost setting changes, so the loop can sleep while boost is off.
+BOOST_WAKE = asyncio.Event()
+
+
+async def boost_check():
+    async with LOCK:
+        if boost.supported(SYS):
+            await asyncio.to_thread(BOOST.step, SYS, *boost_offsets())
+
+
+async def boost_wait():
+    if any(boost_offsets()) or BOOST.own:
         await asyncio.sleep(BOOST_POLL)
+    else:
+        BOOST_WAKE.clear()
+        await BOOST_WAKE.wait()
+
+
+async def boost_loop():
+    await forever("Boost", boost_check, boost_wait)
 
 
 RING_LED = "class/leds/go:rgb:joystick_rings"
@@ -612,17 +674,78 @@ def ring_step():
 
 async def ring_loop():
     # Not under LOCK: panel calls hold it for seconds, and a missed poll can miss the brightness before Steam's fade.
-    while True:
+    await forever("Ring brightness", lambda: asyncio.to_thread(ring_step),
+                  lambda: asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL))
+
+
+def pref_rows():
+    return [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
+            for k, v in read_prefs().items() if type(v) is bool]
+
+
+SWITCHES = {
+    "charge_limit": ("Limit charging to 80%", "Power", lambda s: power.charge_limit(s)),
+    "power_light": ("Power button light", "Power", lambda s: power.power_light(s)),
+    "sleep_light": ("Light while asleep", "Power", lambda s: power.power_light(s, sleep=True)),
+    "full_speed": ("Full fan speed", "Cooling", lambda s: power.full_speed(s)),
+}
+
+
+def switch_rows(*keys):
+    """Firmware switches. One without an interface has no row; one that cannot be read right now is marked."""
+    rows = []
+    for key in keys:
+        label, section, read = SWITCHES[key]
+        row = dict(id=key, label=label, value="", section=section, options=["false", "true"])
         try:
-            await asyncio.to_thread(ring_step)
+            value = read(SYS)
         except (OSError, ValueError) as exc:
-            LOG.warning("Ring brightness check failed: %s", exc)
-        await asyncio.sleep(RING_FAST_POLL if RINGS.waking(time.monotonic()) else RING_POLL)
+            LOG.warning("%s unavailable: %s", label, exc)
+            rows.append(dict(row, unavailable=True))
+        else:
+            if value is not None:
+                rows.append(dict(row, value=str(value).lower()))
+    return rows
+
+
+def boost_rows():
+    if not boost.supported(SYS):
+        return []
+    labels = {"boost_slow": "Slow boost (SPPT)", "boost_fast": "Fast boost (FPPT)"}
+    return [dict(id=key,label=label,value=str(offset),section="Boost",options=[str(c) for c in boost.CHOICES])
+            for (key, label), offset in zip(labels.items(), boost_offsets())]
+
+
+def rows_after(key):
+    """The rows a change to `key` can affect, or None when everything has to be read again."""
+    if key.startswith("pref/"):
+        rows = pref_rows()
+    elif key in SWITCHES:
+        rows = switch_rows(key)
+    elif key in ("boost_slow", "boost_fast"):
+        rows = boost_rows()
+    elif key == "right_gyro":
+        rows = gyro_rows()
+    elif key in COLOR_KEYS:
+        rows = driver_rows(COLOR_KEYS)
+    elif key in ("brightness", "speed", "auto_sleep") or key in FIELDS:
+        rows = driver_rows({key})
+    elif key in LIGHT:
+        rows = driver_rows({*LIGHT, *COLOR_KEYS})
+    elif key == "fan_original":
+        return []
+    else:
+        return None
+    return rows or None
+
+
+def change_setting(key, value):
+    message = update(key, value)
+    return dict(message=message, rows=rows_after(key))
 
 
 def extra():
-    rows = [dict(id="pref/"+k, label=k, value=str(v).lower(), section="Prefs", options=["false","true"])
-            for k, v in read_prefs().items() if type(v) is bool]
+    rows = pref_rows()
     manager = input_manager()
     if manager:
         rows.append(dict(id="input_manager", label="Input manager", value=manager,
@@ -637,34 +760,16 @@ def extra():
     if native.device(SYS):
         rows.append(dict(id="firmware",label="Controller firmware",value="",section="Firmware",
                          options=list(native.plugin_fields(ACTIONS)),actions=list(ACTIONS)))
-    for key, label, read in (("charge_limit", "Limit charging to 80%", power.charge_limit),
-                             ("power_light", "Power button light", power.power_light),
-                             ("sleep_light", "Light while asleep", lambda s: power.power_light(s, sleep=True))):
-        try:
-            value = read(SYS)
-        except (OSError, ValueError):
-            value = None
-        if value is not None:
-            rows.append(dict(id=key, label=label, value=str(value).lower(), section="Power",
-                             options=["false", "true"]))
+    rows.extend(switch_rows("charge_limit", "power_light", "sleep_light"))
     if fan.supported(SYS):
-        try:
-            maximum = power.full_speed(SYS)
-        except (OSError, ValueError):
-            maximum = None
-        if maximum is not None:
-            rows.append(dict(id="full_speed",label="Full fan speed",value=str(maximum).lower(),
-                             section="Cooling",options=["false","true"]))
+        rows.extend(switch_rows("full_speed"))
         rows.append(dict(id="fan",label="Fan curve",value="Ready" if fan.available(SYS) else "Missing",
                          section="Cooling",options=list(fan.MODES.values()),
                          platform=kernel_profile()))
-    if boost.supported(SYS):
-        for key, label, offset in zip(("boost_slow", "boost_fast"), ("Slow boost (SPPT)", "Fast boost (FPPT)"), boost_offsets()):
-            rows.append(dict(id=key,label=label,value=str(offset),section="Boost",
-                             options=[str(c) for c in boost.CHOICES]))
+    rows.extend(boost_rows())
     node = pad.source(SYS)
-    if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped":
-        rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,
+    if (node and Path("/dev/uinput").exists()) or RELAY.status!="Stopped" or RELAY.error:
+        rows.append(dict(id="relay",label="Virtual gamepad",value=RELAY.status,error=RELAY.error,
                          section="Input",options=["Start","Stop","Reset"]))
         for k,opts in pad.options().items():
             rows.append(dict(id="soft/"+k,label=k,value=RELAY.cfg[k],options=opts,
@@ -679,7 +784,7 @@ def update(key,value):
         path,current=controller_mode()
         if current!=value:
             try:
-                legion_usb.rear_mode(SYS,legion_usb.rear_identity(SYS),value)
+                legion_rear.rear_mode(SYS,legion_rear.rear_identity(SYS),value)
             except OSError as exc:
                 raise OSError("Mode unverified. Press Refresh before retrying. "+str(exc)) from exc
         return ""
@@ -689,6 +794,11 @@ def update(key,value):
         write_pref(key[5:], value=="true")
         if key=="pref/fan_restore":
             RESTORE.update(restored=False, blocked=False, note="")
+        return ""
+    if key=="fan_original":
+        if value!="forget":
+            raise ValueError("Unknown fan curve action")
+        write_pref("fan_original", [])
         return ""
     if key in ("boost_slow","boost_fast"):
         if value not in map(str, boost.CHOICES) or not boost.supported(SYS):
@@ -715,11 +825,12 @@ def update(key,value):
             RELAY.start(node)
         elif value in ("Stop","Reset"):
             RELAY.close()
+            RELAY.error = ""
             if value=="Reset":
                 RELAY.cfg = {k:v[0] for k,v in pad.options().items()}
         else:
             raise ValueError("Invalid relay command")
-        return RELAY.status
+        return ""
     if key.startswith("soft/"):
         name = key[5:]
         if value not in pad.options().get(name,[]):
@@ -755,20 +866,20 @@ def settings_session():
     finally:
         if claimed and previous is not None:
             try:
-                time.sleep(2)
+                legion_usb.settle(2)
                 path,mode=controller_mode()
                 if (path.parent.parent,legion_usb.locate(SYS)[2:])!=previous:
                     raise ValueError("Controller changed")
                 if mode=="linux":
-                    legion_usb.rear_mode(SYS,(path.parent.parent.parent,*previous[1]),"windows")
+                    legion_rear.rear_mode(SYS,(path.parent.parent.parent,*previous[1]),"windows")
             except (OSError,ValueError) as exc:
                 raise OSError("Windows mode unconfirmed. Press Refresh, then reload controller settings. "+str(exc)) from exc
 
 
 def rear_record(key,target):
-    label=next(name for name,code in ACTIONS.items() if code==target)
+    label=NAMES[target]
     return dict(values=[label if target else "Unassigned"],
-                token="01"+legion_usb.rear_row(key,target).hex(),transport="usb",rear=True)
+                token="01"+legion_rear.rear_row(key,target).hex(),transport="usb",rear=True)
 
 
 def edit_rear(key,values,expected):
@@ -776,28 +887,30 @@ def edit_rear(key,values,expected):
         raise ValueError("Choose a rear button assignment")
     target=0 if values[0]=="Clear" else ACTIONS.get(values[0])
     if target is None or expected not in {
-            "01"+legion_usb.rear_row(key,n).hex() for n in ACTIONS.values() if n!=target}:
+            "01"+legion_rear.rear_row(key,n).hex() for n in ACTIONS.values() if n!=target}:
         raise ValueError("Read the rear button again before editing")
-    device=legion_usb.rear_identity(SYS)
-    _,mode=legion_usb.rear_state(SYS,device)
-    legion_usb.check_y1_device(SYS,mode)
+    device=legion_rear.rear_identity(SYS)
+    _,mode=legion_rear.rear_state(SYS,device)
+    legion_rear.check_device(SYS,mode)
     try:
-        with legion_usb.rear_session(SYS,device) as send:
-            before=legion_usb.rear_snapshot(send)
+        with legion_rear.rear_session(SYS,device) as send:
+            before=legion_rear.rear_snapshot(send)
             if "01"+before[key].hex()!=expected:
                 raise ValueError("Mapping changed. Refresh before editing.")
-            legion_usb.backup_rows(before)
-            if legion_usb.rear_snapshot(send)!=before:
+            legion_rear.backup_edit(before,mode,key,target)
+            legion_usb.checkpoint()
+            if legion_rear.rear_snapshot(send)!=before:
                 raise ValueError("Mappings changed during setup. No write.")
-            wanted={**before,key:legion_usb.rear_row(key,target)}
-            legion_usb.rear_write(send,key,target)
-            if legion_usb.rear_snapshot(send)!=wanted:
+            wanted={**before,key:legion_rear.rear_row(key,target)}
+            legion_rear.rear_write(send,key,target)
+            if legion_rear.rear_snapshot(send)!=wanted:
                 raise OSError("Unexpected mapping readback. Refresh before retrying.")
-        with legion_usb.rear_session(SYS,device) as send:
-            if legion_usb.rear_snapshot(send)!=wanted:
+        legion_usb.checkpoint()
+        with legion_rear.rear_session(SYS,device) as send:
+            if legion_rear.rear_snapshot(send)!=wanted:
                 raise OSError("Mappings changed after reconnect. Refresh before retrying.")
     finally:
-        legion_usb.rear_mode(SYS,device,mode)
+        legion_rear.rear_mode(SYS,device,mode)
     return rear_record(key,target)
 
 
@@ -806,36 +919,72 @@ def edit_rear(key,values,expected):
 CONFIRM_ON_NEW_SESSION = {"Layout"}
 
 
-def confirm_write(name, spec, written):
+def confirm_writes(written):
+    legion_usb.checkpoint()
     time.sleep(1)
+    fields = native.plugin_fields(ACTIONS)
     with settings_session() as send:
-        record = native.transaction(send,spec,ACTIONS,None,"")
-    if bytes.fromhex(record["token"]) != written:
+        records = {name: native.transaction(send,fields[name],ACTIONS,None,"") for name in written}
+    if any(bytes.fromhex(records[name]["token"]) != raw for name, raw in written.items()):
         raise OSError("Write not confirmed after reconnecting. Reload before retrying.")
-    return record
+    return records
+
+
+def direct_batch(changes):
+    """Runs every (name, values, expected token) in one claimed session: each claim pauses controller input."""
+    fields = native.plugin_fields(ACTIONS)
+    records, written = {}, {}
+    try:
+        with settings_session() as send:
+            for name, values, expected in changes:
+                legion_usb.checkpoint()
+                spec = fields[name]
+                try:
+                    records[name] = native.transaction(send,spec,ACTIONS,values,expected,
+                                                       confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
+                except native.UnverifiedWrite as exc:
+                    if exc.written:
+                        written[name] = exc.written
+                    raise
+                if values is not None:
+                    written[name] = bytes.fromhex(records[name]["token"])
+    except OSError as exc:
+        if set(written) != {name for name, _, _ in changes}:
+            raise
+        # An acknowledged write can still fail its readback or the driver handback.
+        LOG.warning("Confirming %s after: %s", ", ".join(written), exc)
+        try:
+            return confirm_writes(written)
+        except OSError as confirm_error:
+            raise exc from confirm_error
+    if any([record.pop("unconfirmed", False) for record in records.values()]):
+        return confirm_writes(written)
+    return records
 
 
 def direct_config(name, values, expected):
-    spec = native.plugin_fields(ACTIONS)[name]
-    written = None
-    try:
-        with settings_session() as send:
-            result = native.transaction(send,spec,ACTIONS,values,expected,
-                                        confirm_elsewhere=spec[0] in CONFIRM_ON_NEW_SESSION)
-            written = bytes.fromhex(result["token"])
-    except OSError as exc:
-        written = written or getattr(exc, "written", None)
-        if values is None or written is None:
-            raise
-        # An acknowledged write can still fail its readback or the driver handback.
-        LOG.warning("Confirming %s after: %s", name, exc)
-        try:
-            return confirm_write(name, spec, written)
-        except OSError:
-            raise exc
-    if result.pop("unconfirmed", False):
-        return confirm_write(name, spec, written)
-    return result
+    return direct_batch([(name, values, expected)])[name]
+
+
+ANALOG = tuple(f"{side} {kind}" for side in ("Left", "Right") for kind in ("Trigger", "Dead zone", "Curve"))
+
+
+def save_analog(changes, transport):
+    if not isinstance(changes, list) or not changes or any(
+            not isinstance(c, list) or len(c)!=3 or c[0] not in ANALOG or c[1] is None for c in changes):
+        raise ValueError("Unsupported controller settings")
+    if len({c[0] for c in changes})!=len(changes):
+        raise ValueError("Each setting can change only once")
+    if transport=="usb":
+        records = direct_batch(changes)
+    elif transport=="hid":
+        records = {}
+        for name, values, expected in changes:
+            legion_usb.checkpoint()
+            records[name] = native.configure(SYS,ACTIONS,name,values,expected)
+    else:
+        raise ValueError("Read the controller before choosing a write connection")
+    return {name: dict(record,transport=transport) for name, record in records.items()}
 
 
 def route_config(name, values, expected, transport):
@@ -867,6 +1016,7 @@ def read_firmware_panel(mode):
         records = {}
         timeouts = 0
         for name,spec in fields.items():
+            legion_usb.checkpoint()
             try:
                 if send is None:
                     record = native.configure(SYS,ACTIONS,name,None,"")
@@ -887,15 +1037,20 @@ def read_firmware_panel(mode):
 
     if mode!="usb":
         try:
-            return collect()
+            return mark_rear(collect())
         except TimeoutError:
             if mode!="auto":
                 raise
     with settings_session() as send:
         result=collect(send)
+    return mark_rear(result)
+
+
+def mark_rear(result):
+    """Rear mappings are edited over Direct USB whichever way they were read, on known firmware only."""
     try:
-        path,os_mode=controller_mode()
-        legion_usb.check_y1_device(SYS,os_mode)
+        _,os_mode=controller_mode()
+        legion_rear.check_device(SYS,os_mode)
     except (OSError,ValueError):
         return result
     for label,key in native.REAR.items():
@@ -915,15 +1070,20 @@ class Plugin:
         self.boost = asyncio.create_task(boost_loop())
 
     async def _unload(self):
-        for task in (getattr(self, "restore", None), getattr(self, "rings", None), getattr(self, "boost", None)):
-            if task:
-                task.cancel()
-        async with LOCK:
-            RELAY.close()
+        # Decky kills the process 5 s after asking it to stop, so a running controller operation is cut short.
+        legion_usb.STOPPING.set()
+        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "boost")) if t]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        # Neither step needs LOCK, and one failing must not skip the other.
+        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close)):
             try:
-                await asyncio.to_thread(BOOST.close, SYS)
-            except (OSError, ValueError) as exc:
-                LOG.warning("Boost not reset on unload: %s", exc)
+                await asyncio.to_thread(close)
+            except Exception as exc:
+                LOG.warning("%s not released on unload: %s", name, exc)
+        async with LOCK:
+            pass
 
     @logged
     async def firmware_panel(self, mode):
@@ -938,6 +1098,13 @@ class Plugin:
             if RELAY.status=="Active":
                 raise ValueError("Stop the virtual gamepad before editing firmware settings")
             return await asyncio.to_thread(route_config,name,values,expected,transport)
+
+    @logged
+    async def analog(self, changes, transport):
+        async with LOCK:
+            if RELAY.status=="Active":
+                raise ValueError("Stop the virtual gamepad before editing firmware settings")
+            return await asyncio.to_thread(save_analog,changes,transport)
 
     @logged
     async def thermal(self, target, expected):
@@ -958,10 +1125,14 @@ class Plugin:
 
     @logged
     async def frontend_ready(self):
-        """Called when the frontend loads: hands over queued toasts and lets later ones be emitted."""
+        """Called when the frontend loads: hands over toasts it has not shown and lets later ones be emitted."""
         queued, TOASTS["queue"] = TOASTS["queue"], []
         TOASTS["ready"] = True
-        return queued
+        return [body for _, body in queued]
+
+    @logged
+    async def toast_shown(self, toast_id):
+        TOASTS["queue"] = [item for item in TOASTS["queue"] if item[0] != toast_id]
 
     @logged
     async def telemetry(self):
@@ -987,4 +1158,8 @@ class Plugin:
     @logged
     async def change(self, key, value):
         async with LOCK:
-            return await asyncio.to_thread(update, key, value)
+            try:
+                return await asyncio.to_thread(change_setting, key, value)
+            finally:
+                if key in ("boost_slow", "boost_fast"):
+                    BOOST_WAKE.set()
