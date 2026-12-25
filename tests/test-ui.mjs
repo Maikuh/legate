@@ -38,10 +38,21 @@ let boostFast = "0",
   color = "Ice",
   colorRgb = "0 180 255",
   changeError = "",
-  fanOriginal = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115];
+  fanOriginal = [5, 5, 5, 10, 30, 55, 70, 85, 100, 115],
+  newVersion = "",
+  updateError = "";
 const api = {
   frontend_ready: () => ["Restored your saved fan curve."],
   toast_shown: () => null,
+  update_status: () => newVersion,
+  download_update: () => {
+    if (updateError) {
+      const err = new Error();
+      err.pythonTraceback = "Traceback\nException: " + updateError + "\n";
+      throw err;
+    }
+    return { artifact: "file:///tmp/legate-update-x/Legate.zip", version: newVersion, sha256: "ab12" };
+  },
   settings: () => [
     { id: "rumble_intensity", label: "Rumble", value: "high", options: ["off", "low", "medium", "high"] },
     { id: "enabled", label: "Rings", value: "true", options: ["false", "true"], light: true },
@@ -114,6 +125,7 @@ const api = {
     },
     { id: "pref/ring_restore", label: "ring_restore", value: "true", section: "Prefs", options: ["false", "true"] },
     { id: "pref/ring_sync", label: "ring_sync", value: String(ringSync), section: "Prefs", options: ["false", "true"] },
+    { id: "pref/update_check", label: "update_check", value: "true", section: "Prefs", options: ["false", "true"] },
     ...(lightControls === undefined
       ? []
       : [
@@ -261,9 +273,10 @@ globalThis.DFL = Object.fromEntries(
   ].map((n) => [n, n]),
 );
 
-const plugin = (
-  await import("data:text/javascript;base64," + Buffer.from(fs.readFileSync("dist/index.js")).toString("base64"))
-).default();
+const { default: load } = await import(
+  "data:text/javascript;base64," + Buffer.from(fs.readFileSync("dist/index.js")).toString("base64")
+);
+const plugin = load();
 const settle = () => new Promise((r) => setTimeout(r, 0));
 await settle();
 assert.deepEqual(
@@ -508,7 +521,7 @@ await flush();
 assert.equal(calls.filter((c) => c[0] === "firmware_panel").length, 1, "auto-load happens only once");
 assert.ok(button("Reload from controller"));
 assert.deepEqual(
-  calls.filter((c) => !["telemetry", "battery"].includes(c[0])).at(-1),
+  calls.filter((c) => !["telemetry", "battery", "update_status"].includes(c[0])).at(-1),
   ["settings"],
   "settings re-read after a rebinding read",
 );
@@ -690,6 +703,88 @@ await flush();
 assert.ok(!curve().props.rgOptions.some((o) => o.data === "Firmware default"));
 assert.ok(!button("Forget firmware default"));
 
+// Updates: Legate downloads and verifies, then Decky's own dialog installs.
+const installs = [];
+globalThis.window.DeckyBackend = { call: async (...args) => installs.push(args) };
+const updateButton = () => button("Update to v9.0.0");
+const describes = (text) => render().some((e) => e.type === "Field" && e.props.description === text);
+assert.ok(!updateButton(), "no update offered without a newer version");
+await button("Check now").props.onClick();
+assert.deepEqual(calls.at(-1), ["update_status", true], "asking contacts GitHub");
+assert.ok(describes("You have the latest version."));
+newVersion = "9.0.0";
+render();
+effects.splice(0).forEach((fn) => fn());
+await flush();
+assert.ok(
+  calls.some((c) => c[0] === "update_status" && c[1] === false),
+  "opening the panel only reads the last check",
+);
+assert.ok(updateButton());
+assert.ok(!button("Check now"), "the update takes the place of the check");
+updateError = "The download does not match the release's checksum. Nothing was installed.";
+await updateButton().props.onClick();
+assert.ok(describes(updateError));
+assert.deepEqual(installs, [], "a failed download never reaches Decky");
+updateError = "";
+await updateButton().props.onClick();
+assert.deepEqual(installs, [
+  ["utilities/install_plugin", "file:///tmp/legate-update-x/Legate.zip", "Legate", "9.0.0", "ab12", 2],
+]);
+delete globalThis.window.DeckyBackend;
+const downloads = calls.filter((c) => c[0] === "download_update").length;
+await updateButton().props.onClick();
+assert.ok(render().some((e) => /Install the ZIP from GitHub/.test(e.props.description || "")));
+assert.equal(calls.filter((c) => c[0] === "download_update").length, downloads);
+await button("Refresh").props.onClick();
+await flush();
+
+// After an update Decky still shows the old version's panel, until either version opens the new one.
+function decky(activePlugin) {
+  const state = { activePlugin, plugins: [activePlugin] };
+  const eventBus = new EventTarget();
+  const notify = () => eventBus.dispatchEvent(new Event("update"));
+  const setActivePlugin = (name) => {
+    state.activePlugin = state.plugins.find((p) => p.name === name);
+    notify();
+  };
+  globalThis.window.DeckyPluginLoader = { deckyState: { eventBus, publicState: () => state, setActivePlugin } };
+  return { state, notify };
+}
+const [oldPanel, newPanel, other] = [{ name: "Legate" }, { name: "Legate" }, { name: "Other" }];
+let { state: shell, notify } = decky(oldPanel);
+load();
+notify();
+assert.equal(shell.activePlugin, oldPanel, "waits while Decky only lists the old version");
+shell.plugins = [newPanel];
+notify();
+assert.equal(shell.activePlugin, newPanel, "the open panel becomes the new version");
+({ state: shell, notify } = decky(oldPanel));
+load();
+shell.activePlugin = null;
+notify();
+shell.plugins = [newPanel];
+notify();
+assert.equal(shell.activePlugin, null, "a panel the user closed stays closed");
+({ state: shell, notify } = decky(other));
+load();
+shell.plugins = [other, newPanel];
+notify();
+assert.equal(shell.activePlugin, other, "another plugin's panel is left alone");
+// 0.5.0 and older do not replace the panel when they load, so the version going away has to.
+globalThis.window.DeckyPluginLoader = undefined;
+const outgoing = load();
+({ state: shell, notify } = decky(oldPanel));
+outgoing.onDismount();
+shell.plugins = [];
+notify();
+assert.equal(shell.activePlugin, oldPanel);
+shell.plugins = [newPanel];
+notify();
+assert.equal(shell.activePlugin, newPanel, "the outgoing version opens the new one");
+globalThis.window.DeckyPluginLoader = {};
+load();
+
 // Failed firmware reads are visible, Cooling can be closed again, and missing hardware is explained.
 const everything = api.settings;
 api.settings = () =>
@@ -705,6 +800,6 @@ await button("Refresh").props.onClick();
 await flush();
 assert.match(render().find((e) => e.type === "Field").props.description, /No Legion controller found/);
 console.log(
-  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle, separate sliders, inline errors, empty states",
+  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle, separate sliders, inline errors, updates, empty states",
 );
 process.exit(0); // the Cooling readout and Battery section keep polling while open

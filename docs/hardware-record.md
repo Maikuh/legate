@@ -119,6 +119,10 @@ Package power (RAPL); `amdgpu` agreed within 1 W on the averages. Bursts reach F
 
 One 5-minute load at 15/25/30 W on the same setup: 26.6 W over the first 15 s, 25.0 W until about 150 s, then a slow fall to 23.1 W over the last 30 s. It never came near the 15 W SPL. Temperature was not logged, so whether the fall comes from SPL averaging or a thermal limit is unknown.
 
+## Updating from the panel
+
+Reported 2026-12-25, with builds labelled 0.4.9 updating themselves to the released 0.5.0: the update installed through Decky's dialog. At first the old panel stayed on screen until Legate was reopened. With the outgoing version opening the new one, the panel showed 0.5.0 without leaving Legate.
+
 ## Known gaps
 
 Open questions, roughly in order of value:

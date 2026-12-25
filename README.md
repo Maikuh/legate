@@ -59,6 +59,12 @@ After a kernel update, run the check again: "Invalid module format" means the mo
 
 Legate runs its backend as root, because controller configuration, `/proc/acpi/call` and some sysfs nodes need it. Read `main.py` and `py_modules/` before installing if that matters to you.
 
+### Update
+
+Versions after 0.5.0 update from the panel; 0.5.0 and older need the ZIP installed by hand once more. When a newer release exists, _Check now_ at the bottom of the panel becomes **Update to vX.Y.Z**. Legate downloads it, checks it against the SHA-256 GitHub publishes for the file, and hands it to Decky, which asks before installing. Your settings are kept.
+
+_Check for updates_, above that button, asks GitHub's API for the latest release when Legate starts and every 6 hours. It sends nothing about you or your device beyond what any web request does, and you can turn it off and use _Check now_ instead.
+
 ## What it does
 
 The panel is one scrolling list.

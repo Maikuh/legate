@@ -1,4 +1,3 @@
-import { version } from "../package.json";
 import { addEventListener, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { ButtonItem, Field, PanelSection, PanelSectionRow } from "@decky/ui";
 import { useEffect } from "react";
@@ -7,7 +6,9 @@ import { Battery } from "./Battery";
 import { Controller } from "./Controller";
 import { Cooling } from "./Cooling";
 import { Device } from "./Device";
+import { Update, checkUpdate } from "./Update";
 import { Virtual } from "./Virtual";
+import { replaceOpenPanel } from "./decky";
 import { getState, isStale, refreshSettings, rpc, run, update, useStore } from "./store";
 
 const refresh = () => {
@@ -21,6 +22,7 @@ function Panel() {
   const note = useStore((s) => s.note) || (!rows.length && busy === "refresh" ? "Reading settings…" : "");
   useEffect(() => {
     if (!getState().rows.length || isStale()) void run("refresh", () => refreshSettings());
+    void checkUpdate(false);
   }, []);
   const find = (id: string) => rows.find((r) => r.id === id);
   return (
@@ -59,10 +61,8 @@ function Panel() {
             {busy === "refresh" ? "Refreshing…" : "Refresh"}
           </ButtonItem>
         </PanelSectionRow>
-        <PanelSectionRow>
-          <div style={{ textAlign: "center", opacity: 0.6, fontSize: 12 }}>Legate v{version}</div>
-        </PanelSectionRow>
       </PanelSection>
+      <Update automatic={find("pref/update_check")} />
     </>
   );
 }
@@ -72,6 +72,7 @@ const toast = (body: string) => toaster.toast({ title: "Legate", body });
 // Registered when Decky loads the plugin, so background events (fan curve restored at boot)
 // show as Steam notifications even while the panel is closed.
 export default definePlugin(() => {
+  replaceOpenPanel();
   const listener = addEventListener<[id: number, body: string]>("toast", (id, body) => {
     toast(body);
     rpc.toastShown(id).catch(() => undefined);
@@ -84,6 +85,9 @@ export default definePlugin(() => {
     name: "Legate",
     icon: <FaGamepad />,
     content: <Panel />,
-    onDismount: () => removeEventListener("toast", listener),
+    onDismount: () => {
+      removeEventListener("toast", listener);
+      replaceOpenPanel();
+    },
   };
 });
