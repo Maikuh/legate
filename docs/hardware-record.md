@@ -119,6 +119,16 @@ Package power (RAPL); `amdgpu` agreed within 1 W on the averages. Bursts reach F
 
 One 5-minute load at 15/25/30 W on the same setup: 26.6 W over the first 15 s, 25.0 W until about 150 s, then a slow fall to 23.1 W over the last 30 s. It never came near the 15 W SPL. Temperature was not logged, so whether the fall comes from SPL averaging or a thermal limit is unknown.
 
+## Wheel
+
+Measured 2026-12-25 with stand-alone read-only scripts, controller in XInput mode with InputPlumber running.
+
+- **Click:** six presses gave six clean runs of 184 to 272 ms in the live report, with no bounce and no scroll values.
+- **Scroll direction is unreliable.** In a first run, scrolling up slowly gave 29 `81` and 31 `ff` reports. In a second, scrolling only up gave 10 ticks one way and 1 the other, and only down gave 8 and 3. Opposite ticks can follow each other within 8 ms.
+- **The controller's mouse interface is no better.** It reported the same ticks with the same signs as the live report during the same scroll, so the error happens before either report is built.
+
+Whether this is the unit's wheel, the firmware or normal for the model is not known.
+
 ## Updating from the panel
 
 Reported 2026-12-25, with builds labelled 0.4.9 updating themselves to the released 0.5.0: the update installed through Decky's dialog. At first the old panel stayed on screen until Legate was reopened. With the outgoing version opening the new one, the panel showed 0.5.0 without leaving Legate.
@@ -129,6 +139,7 @@ Open questions, roughly in order of value:
 
 - Changes after 0.5.0 have only been tested offline: saving several analog settings in one USB session, and back-button edits after the USB code was split.
 - _Match power profile_ has only been tested offline: whether the four colours look like the power button light on the rings, and whether it holds after Steam starts and after sleep.
+- _Wheel click_ has only been tested offline: whether the middle click is dropped, whether Steam gets the chosen button, and whether it returns after sleep and a controller reconnect.
 - Restarting or updating Decky during a back-button edit. Legate stops early to fit Decky's 5 s limit and shortens the wait after a rebind to 1 s; neither has been tried on hardware. Until then, do not restart Decky during an edit.
 - Run the newer, untested features once: left and right gyro in Steam, and whether the curve survives sleep.
 - An integration test that drives the compiled UI and the real Python RPCs together against a simulated controller that loses Windows mode on rebind, replaying the five-pair sequence through Decky logic (one SET per change, stale tokens, remounts, panel closing mid-call).

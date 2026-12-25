@@ -73,7 +73,9 @@ Other templates from the same table, all reached through the driver or not expos
 
 ### Live gamepad report
 
-Report `04 3c` (64 bytes, about 125 Hz) carries the physical buttons, including the rear ones. Decimal offsets, hex masks: A byte 19 / `80`; Y1 byte 20 / `80`; Y2 byte 20 / `40`; Y3 byte 20 / `20`; M2 byte 20 / `08`; M3 byte 20 / `04`.
+Report `04 3c` (64 bytes, about 125 Hz) carries the physical buttons, including the rear ones. Decimal offsets, hex masks: A byte 19 / `80`; Y1 byte 20 / `80`; Y2 byte 20 / `40`; Y3 byte 20 / `20`; M2 byte 20 / `08`; M3 byte 20 / `04`; wheel click byte 21 / `80`.
+
+Byte 25 is the wheel's scroll: `80` at rest, `81` or `ff` for one report per tick. The sign is unreliable on the test unit (see [hardware-record.md](hardware-record.md#wheel)). The wheel has no row in the button table; Legion Space offers its click as a source (code 31) in FPS mode only.
 
 ### Legion Space entry points
 

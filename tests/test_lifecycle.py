@@ -18,6 +18,7 @@ class Lifecycle(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(usb.STOPPING.clear)
         for item in (patch.object(main, "SYS", self.root), patch.object(main, "BOOST", self.boost),
                      patch.object(main, "LOCK", asyncio.Lock()), patch.object(main, "BOOST_WAKE", asyncio.Event()),
+                     patch.object(main, "WHEEL", main.wheel.WheelClick()), patch.object(main, "WHEEL_WAKE", asyncio.Event()),
                      patch.dict("os.environ", DECKY_PLUGIN_SETTINGS_DIR=str(self.root / "settings"))):
             item.start()
             self.addCleanup(item.stop)

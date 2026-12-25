@@ -9,7 +9,8 @@ const REAR = ["Y1", "Y2", "Y3", "M2", "M3"];
 let mode = "linux",
   fail = "",
   inputPlumber = false,
-  autoLoad = false;
+  autoLoad = false,
+  wheelClick = "Off";
 let fanRestore = false,
   effect = "monocolor",
   ringSync = false,
@@ -138,7 +139,16 @@ const api = {
           },
         ]),
     ...(inputPlumber
-      ? [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }]
+      ? [
+          { id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] },
+          {
+            id: "wheel_click",
+            label: "Wheel click",
+            value: wheelClick,
+            section: "Controller",
+            options: ["Off", "A", "Up", "Escape"],
+          },
+        ]
       : []),
   ],
   change: (id, value) => {
@@ -152,6 +162,7 @@ const api = {
     if (id === "effect") effect = value;
     if (id === "boost_fast") boostFast = value;
     if (id === "controller_os") mode = value;
+    if (id === "wheel_click") wheelClick = value;
     if (id === "pref/auto_load") autoLoad = value === "true";
     if (id === "pref/fan_restore") fanRestore = value === "true";
     if (id === "pref/ring_sync") ringSync = value === "true";
@@ -611,6 +622,7 @@ assert.ok(button("Load controller settings"));
 assert.ok(render().some((e) => e.type === "Field" && e.props.description === fail));
 assert.ok(!byLabel("Y1"));
 // InputPlumber hides the Xbox pad, so the firmware back-button editor and mode toggle go away.
+assert.ok(!byLabel("Wheel click"), "wheel click needs InputPlumber");
 inputPlumber = true;
 fail = "";
 await button("Refresh").props.onClick();
@@ -621,6 +633,22 @@ await button("Load controller settings").props.onClick();
 await flush();
 for (const key of REAR) assert.ok(!byLabel(key), key + " editor hidden");
 assert.ok(byLabel("Left trigger starts at"), "analog settings remain");
+// The wheel click is mapped through InputPlumber, off until an action is chosen.
+assert.equal(byLabel("Wheel click").props.selectedOption, "Off");
+assert.deepEqual(
+  byLabel("Wheel click").props.rgOptions.map((o) => o.label),
+  ["Middle click (off)", "A", "D-pad up", "Escape key"],
+);
+byLabel("Wheel click").props.onChange({ data: "A" });
+await flush();
+assert.deepEqual(calls.filter((c) => c[0] === "change").at(-1), ["change", "wheel_click", "A"]);
+assert.equal(byLabel("Wheel click").props.selectedOption, "A");
+changeError = "InputPlumber did not answer";
+byLabel("Wheel click").props.onChange({ data: "Off" });
+await flush();
+assert.ok(render().some((e) => e.type === "Field" && e.props.description === changeError));
+assert.equal(byLabel("Wheel click").props.selectedOption, "A", "a failed change is not shown as applied");
+changeError = "";
 // Steam re-applies its own lighting, so Legate's lighting controls stay behind a toggle until asked for.
 lightControls = false;
 await button("Refresh").props.onClick();
@@ -800,6 +828,6 @@ await button("Refresh").props.onClick();
 await flush();
 assert.match(render().find((e) => e.type === "Field").props.description, /No Legion controller found/);
 console.log(
-  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, lighting toggle, separate sliders, inline errors, updates, empty states",
+  "UI flow passed: auto-load once, colour/hex, five pairs, clears, analog save, mode toggle, failure reset, InputPlumber hides back buttons, wheel click, lighting toggle, separate sliders, inline errors, updates, empty states",
 );
 process.exit(0); // the Cooling readout and Battery section keep polling while open

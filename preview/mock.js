@@ -37,6 +37,10 @@ const sys = {
   boost_fast: ["Fast boost (FPPT)", "5", "0 3 5 10"],
   auto_sleep: ["Sleep after (minutes)", "10", "5 10 15 30 45 60 0"],
 };
+let wheelClick = "Off";
+const WHEEL_ACTIONS = "Off A B X Y LB RB L3 R3 Up Down Left Right View Menu LT RT Escape Enter Space Tab"
+  .split(" ")
+  .concat(["Volume up", "Volume down", "Mute"]);
 const rear = {
   "Map Y1": "Unassigned",
   "Map Y2": "Unassigned",
@@ -133,7 +137,16 @@ const api = {
       },
       ...(scenario.has("noip")
         ? []
-        : [{ id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] }]),
+        : [
+            { id: "input_manager", label: "Input manager", value: "InputPlumber", section: "Info", options: [] },
+            {
+              id: "wheel_click",
+              label: "Wheel click",
+              value: wheelClick,
+              section: "Controller",
+              options: WHEEL_ACTIONS,
+            },
+          ]),
       { id: "relay", label: "Virtual gamepad", value: relay, section: "Input", options: ["Start", "Stop", "Reset"] },
       {
         id: "soft/Left dead zone",
@@ -150,6 +163,10 @@ const api = {
     if (scenario.has("changefail")) throw new Error("Setting not confirmed by firmware");
     if (id.startsWith("pref/")) {
       prefs[id.slice(5)] = value === "true";
+      return "";
+    }
+    if (id === "wheel_click") {
+      wheelClick = value;
       return "";
     }
     if (id === "fan_original") {

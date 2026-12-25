@@ -39,6 +39,7 @@ function Panel() {
         mode={find("controller_os")}
         manager={find("input_manager")}
         autoLoad={find("pref/auto_load")}
+        wheel={find("wheel_click")}
       />
       <Device rows={rows} />
       <Battery />
