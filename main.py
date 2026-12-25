@@ -12,6 +12,7 @@ import legion_native as native
 import legion_power as power
 import legion_rear
 import legion_usb
+import legion_wheel as wheel
 from legion_buttons import ACTIONS, LEFT, NAMES
 sys.path.pop(0)
 import functools
@@ -337,7 +338,7 @@ def controller_mode():
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
 # update_seen: the last version announced, so each one raises a single notification.
 PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [],
-         "fan_custom": [], "boost_slow": 0, "boost_fast": 0, "update_check": True, "update_seen": ""}
+         "fan_custom": [], "boost_slow": 0, "boost_fast": 0, "update_check": True, "update_seen": "", "wheel_click": wheel.OFF}
 
 
 def prefs_file():
@@ -565,6 +566,35 @@ async def boost_wait():
 
 async def boost_loop():
     await forever("Boost", boost_check, boost_wait)
+
+
+WHEEL = wheel.WheelClick()
+WHEEL_POLL = 5
+# Set when the wheel click setting changes, so the loop can sleep while it is off.
+WHEEL_WAKE = asyncio.Event()
+
+
+def wheel_action():
+    action = read_prefs()["wheel_click"]
+    return action if action in wheel.OPTIONS else wheel.OFF
+
+
+async def wheel_check():
+    async with LOCK:
+        if wheel.available():
+            await asyncio.to_thread(WHEEL.step, SYS, wheel_action())
+
+
+async def wheel_wait():
+    if wheel_action() != wheel.OFF or WHEEL.own:
+        await asyncio.sleep(WHEEL_POLL)
+    else:
+        WHEEL_WAKE.clear()
+        await WHEEL_WAKE.wait()
+
+
+async def wheel_loop():
+    await forever("Wheel click", wheel_check, wheel_wait)
 
 
 INSTALLED = json.loads((Path(__file__).resolve().parent / "package.json").read_text())["version"]
@@ -887,6 +917,12 @@ def boost_rows():
             for (key, label), offset in zip(labels.items(), boost_offsets())]
 
 
+def wheel_rows():
+    if not (input_manager() and native.device(SYS) and wheel.available()):
+        return []
+    return [dict(id="wheel_click",label="Wheel click",value=wheel_action(),section="Controller",options=wheel.OPTIONS)]
+
+
 def rows_after(key):
     """The rows a change to `key` can affect, or None when everything has to be read again."""
     if key == "pref/ring_sync":
@@ -897,6 +933,8 @@ def rows_after(key):
         rows = switch_rows(key)
     elif key in ("boost_slow", "boost_fast"):
         rows = boost_rows()
+    elif key == "wheel_click":
+        rows = wheel_rows()
     elif key == "right_gyro":
         rows = gyro_rows()
     elif key in COLOR_KEYS:
@@ -933,6 +971,7 @@ def extra():
     if native.device(SYS):
         rows.append(dict(id="firmware",label="Controller firmware",value="",section="Firmware",
                          options=list(native.plugin_fields(ACTIONS)),actions=list(ACTIONS)))
+    rows.extend(wheel_rows())
     rows.extend(switch_rows("charge_limit", "power_light", "sleep_light"))
     if fan.supported(SYS):
         rows.extend(switch_rows("full_speed"))
@@ -983,6 +1022,15 @@ def update(key,value):
         write_pref(key, int(value))
         BOOST.reset()
         BOOST.step(SYS, *boost_offsets())
+        return ""
+    if key=="wheel_click":
+        if value not in wheel.OPTIONS or not wheel.available():
+            raise ValueError("Unavailable wheel click action")
+        # Off is saved first, so the loop keeps trying if InputPlumber does not answer now.
+        if value==wheel.OFF:
+            write_pref(key, value)
+        WHEEL.step(SYS, value)
+        write_pref(key, value)
         return ""
     if key in ("charge_limit","power_light","sleep_light","full_speed"):
         if value not in ("true","false"):
@@ -1247,16 +1295,17 @@ class Plugin:
         self.sync = asyncio.create_task(sync_loop())
         self.boost = asyncio.create_task(boost_loop())
         self.updates = asyncio.create_task(update_loop())
+        self.wheel = asyncio.create_task(wheel_loop())
 
     async def _unload(self):
         # Decky kills the process 5 s after asking it to stop, so a running controller operation is cut short.
         legion_usb.STOPPING.set()
-        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "sync", "boost", "updates")) if t]
+        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "sync", "boost", "updates", "wheel")) if t]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         # No step needs LOCK, and one failing must not skip the others.
-        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close),
+        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close), ("Wheel click", WHEEL.close),
                             ("Update download", discard_download)):
             try:
                 await asyncio.to_thread(close)
@@ -1359,3 +1408,5 @@ class Plugin:
             finally:
                 if key in ("boost_slow", "boost_fast"):
                     BOOST_WAKE.set()
+                elif key == "wheel_click":
+                    WHEEL_WAKE.set()

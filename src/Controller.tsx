@@ -411,6 +411,35 @@ function Analog({ busy }: { busy: boolean }) {
   );
 }
 
+const WHEEL_NAMES: Record<string, string> = {
+  ...NAMES,
+  Off: "Middle click (off)",
+  Escape: "Escape key",
+  Enter: "Enter key",
+  Space: "Space key",
+  Tab: "Tab key",
+};
+
+function WheelClick({ row, busy }: { row: Setting; busy: boolean }) {
+  return (
+    <PanelSection title="Wheel">
+      <PanelSectionRow>
+        <DropdownItem
+          label={row.label}
+          description="What pressing the right controller's wheel sends. Scrolling is not changed."
+          disabled={busy}
+          selectedOption={row.value}
+          rgOptions={row.options.map((data) => ({ data, label: WHEEL_NAMES[data] || data }))}
+          onChange={({ data }) => {
+            if (data !== row.value) void changeSetting(row.id, data);
+          }}
+        />
+      </PanelSectionRow>
+      <Message id={row.id} />
+    </PanelSection>
+  );
+}
+
 function LoadButton({ locked, busy, what }: { locked: boolean; busy: string; what: string }) {
   return (
     <PanelSectionRow>
@@ -452,11 +481,13 @@ export function Controller({
   mode,
   manager,
   autoLoad,
+  wheel,
 }: {
   firmware?: Setting;
   mode?: Setting;
   manager?: Setting;
   autoLoad?: Setting;
+  wheel?: Setting;
 }) {
   const loaded = useStore((s) => s.loaded);
   const busy = useStore((s) => s.busy);
@@ -490,6 +521,7 @@ export function Controller({
             />
           </PanelSectionRow>
         </PanelSection>
+        {wheel && <WheelClick row={wheel} busy={locked} />}
         {firmware &&
           (loaded ? (
             <Analog busy={locked} />

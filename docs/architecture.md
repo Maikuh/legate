@@ -25,6 +25,7 @@ Legate is a Decky plugin with controller, lighting, power and fan settings for t
 | `py_modules/legion_power.py`                                                                       | Charge limit, power-button lights, full fan speed, CPU and fan telemetry.                                                                                                                                  |
 | `py_modules/legion_boost.py`                                                                       | Boost headroom above Steam's TDP limit.                                                                                                                                                                    |
 | `py_modules/legion_input.py`                                                                       | Optional virtual gamepad (uinput relay with exclusive grab).                                                                                                                                               |
+| `py_modules/legion_wheel.py`                                                                       | Wheel click mapping through InputPlumber: reads the click from hidraw, edits the profile and sends the action over D-Bus.                                                                                  |
 | `py_modules/legate_update.py`                                                                      | Finds a newer GitHub release, downloads it and verifies its SHA-256.                                                                                                                                       |
 | `src/store.ts`                                                                                     | Module-level UI state and RPC wrappers. State lives outside React so Decky remounts keep it.                                                                                                               |
 | `src/decky.ts`                                                                                     | Decky internals without an `@decky/api` equivalent: requesting an install and replacing the open panel after an update.                                                                                    |
@@ -86,6 +87,14 @@ The controller's own Windows/Linux mode is separate from the host OS, XInput mod
 
 On systems running InputPlumber (CachyOS handheld edition), InputPlumber hides the controller's Xbox pad, reads hidraw interface 2 of `61eb` and gives Steam Y1, Y2, Y3, M2 and M3 as paddles of a virtual Elite controller. Firmware rear mappings would emit on the hidden pad, so Legate hides the rear-mapping editor and the OS mode toggle while InputPlumber runs and points to Steam's paddle remapping instead.
 
+The wheel arrives in Steam as a mouse, which Steam Input cannot bind. With _Wheel click_ set, `legion_wheel.py` reads the click from hidraw next to InputPlumber, adds a mapping to InputPlumber's loaded profile that drops the middle click, and sends the chosen action with `SendEvent`. From InputPlumber's source (0.86.1), not yet confirmed on hardware:
+
+- The event filter is not an option: middle click is missing from the Legion Go driver's capability list, so the request is dropped with only a log line on InputPlumber's side.
+- Profiles cannot translate mouse sources, but a mapping without targets discards the event.
+- Loading a profile releases held buttons once and keeps the virtual devices. The profile's mappings are kept; its path is no longer reported.
+
+Every 5 seconds while it is on, Legate checks that the mapping is still there, since a reconnect or an InputPlumber restart loads the default profile. If anything fails, it removes the mapping so the click is never lost. Turning it off or unloading removes the mapping too, and one left behind by a killed Legate is removed at the next start.
+
 ## Kernel driver gap: right gyro
 
 In `hid-lenovo-go` (Linux 7.3 and master) the right controller's `imu_enabled` node is declared with the IMU bypass feature instead of IMU enable, so it reads and writes bypass. Legate does not offer that node. It sends the controller's own feature-status command for right gyro instead (see [protocol.md](protocol.md#feature-status)). The one-line kernel fix is to declare `imu_enabled_right` with `FEATURE_IMU_ENABLE`; it has not been sent upstream.
@@ -136,7 +145,7 @@ The digest guards against damaged downloads, not against someone who can publish
 
 ### Unloading
 
-Decky kills a plugin 5 seconds after asking it to stop. `_unload` therefore first sets `STOPPING`, which makes a running controller operation stop at its next `checkpoint()` and shortens its waits, then hands back the power limits and the grabbed gamepad, and finally waits for the operation to release the interface and restore the OS mode. A mapping that was already sent is not rolled back; its recovery file is in `/var/tmp`.
+Decky kills a plugin 5 seconds after asking it to stop. `_unload` therefore first sets `STOPPING`, which makes a running controller operation stop at its next `checkpoint()` and shortens its waits, then hands back the power limits, the grabbed gamepad and the wheel click, and finally waits for the operation to release the interface and restore the OS mode. A mapping that was already sent is not rolled back; its recovery file is in `/var/tmp`.
 
 ## Errors
 
