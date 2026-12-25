@@ -25,5 +25,5 @@ check_untyped_defs = true
 scripts_are_modules = true
 
 [[tool.mypy.overrides]]
-module = "decky"
+module = ["decky", "certifi"]
 ignore_missing_imports = true

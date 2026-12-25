@@ -55,6 +55,8 @@ export const rpc = {
   battery: callable<[], Battery>("battery"),
   toastShown: callable<[number], void>("toast_shown"),
   frontendReady: callable<[], string[]>("frontend_ready"),
+  updateStatus: callable<[boolean], string>("update_status"),
+  downloadUpdate: callable<[], { artifact: string; version: string; sha256: string }>("download_update"),
 };
 
 // Decky Loader drops the Python message (it reads `error` where the backend sends `message`),
@@ -95,6 +97,8 @@ const initial = {
   telemetry: {} as Telemetry,
   battery: {} as Battery,
   hueSat: undefined as [number, number] | undefined,
+  newVersion: "",
+  updateBusy: "" as "" | "check" | "download",
 };
 export type State = typeof initial;
 let state: State = initial;
@@ -164,7 +168,7 @@ export async function refreshSettings() {
   }
 }
 
-const setMessage = (id: string, text: string) => update({ messages: { ...state.messages, [id]: text } });
+export const setMessage = (id: string, text: string) => update({ messages: { ...state.messages, [id]: text } });
 
 // Quick driver changes queue up instead of being dropped while another runs.
 let queue = Promise.resolve();

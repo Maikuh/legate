@@ -4,9 +4,17 @@ const scenario = new URLSearchParams(location.search);
 const ACTIONS = "Disabled L3 LS↑ LS↓ LS← LS→ R3 RS↑ RS↓ RS← RS→ Up Down Left Right A B X Y LB LT RB RT View Menu".split(
   " ",
 );
-// Query parameters: mode=windows, noip (no InputPlumber), noacpi, acpiprofile, fail (reads), changefail, unavailable, nohardware.
+// Query parameters: mode=windows, noip (no InputPlumber), noacpi, acpiprofile, fail (reads), changefail, unavailable, nohardware,
+// update (a newer version exists), updatefail.
 let mode = scenario.get("mode") || "linux";
-const prefs = { auto_load: false, fan_restore: false, ring_restore: true, ring_sync: false, light_controls: true };
+const prefs = {
+  auto_load: false,
+  fan_restore: false,
+  ring_restore: true,
+  ring_sync: false,
+  light_controls: true,
+  update_check: true,
+};
 const sys = {
   rumble_intensity: ["Rumble", "high", "off low medium high"],
   "touchpad/enabled": ["Touchpad", "true", "false true"],
@@ -211,6 +219,15 @@ const api = {
     return { ...boost, cpu: 55 + Math.round(Math.random() * 8), fan: 3000 + 100 * Math.round(Math.random() * 6) };
   },
   async toast_shown() {},
+  async update_status(check) {
+    await wait(check ? 800 : 50);
+    return scenario.has("update") || scenario.has("updatefail") ? "9.0.0" : "";
+  },
+  async download_update() {
+    await wait(800);
+    if (scenario.has("updatefail")) throw new Error("Couldn't reach GitHub: timed out");
+    return { artifact: "file:///tmp/legate-update/Legate.zip", version: "9.0.0", sha256: "0".repeat(64) };
+  },
   async frontend_ready() {
     return [];
   },
@@ -250,6 +267,7 @@ const api = {
     };
   },
 };
+window.DeckyBackend = { call: async (...args) => alert("Decky would now ask to install:\n" + args.join("\n")) };
 window.__DECKY_SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED_deckyLoaderAPIInit = {
   connect: () => ({
     _version: 3,

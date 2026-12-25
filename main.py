@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent / "py_modules"))
+import legate_update as updater
 import legion_boost as boost
 import legion_input as pad
 import legion_fan as fan
@@ -334,8 +335,9 @@ def controller_mode():
 # fan_saved: the last curve written and verified; empty when that was the firmware's own table.
 # fan_custom: the last saved curve that is neither a preset nor fan_original, kept when a preset is saved.
 # A Legion Space curve is never taken as fan_original: it can only be a curve some tool wrote earlier.
+# update_seen: the last version announced, so each one raises a single notification.
 PREFS: dict[str, Any] = {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [],
-         "fan_custom": [], "boost_slow": 0, "boost_fast": 0}
+         "fan_custom": [], "boost_slow": 0, "boost_fast": 0, "update_check": True, "update_seen": ""}
 
 
 def prefs_file():
@@ -563,6 +565,42 @@ async def boost_wait():
 
 async def boost_loop():
     await forever("Boost", boost_check, boost_wait)
+
+
+INSTALLED = json.loads((Path(__file__).resolve().parent / "package.json").read_text())["version"]
+UPDATE_POLL = 6 * 3600
+# Wi-Fi is often not up yet when Decky starts.
+UPDATE_RETRY = 300
+# file: the verified download offered to Decky, kept until the next one or unload.
+UPDATE: dict[str, Any] = {"release": None, "file": None, "retry": False}
+
+
+async def find_update():
+    UPDATE["release"] = await asyncio.to_thread(updater.newer, INSTALLED)
+
+
+async def update_check():
+    UPDATE["retry"] = False
+    if not read_prefs()["update_check"]:
+        return
+    UPDATE["retry"] = True
+    await find_update()
+    UPDATE["retry"] = False
+    release = UPDATE["release"]
+    if release and release["version"] != read_prefs()["update_seen"]:
+        async with LOCK:
+            await asyncio.to_thread(write_pref, "update_seen", release["version"])
+        await notify(f"Legate {release['version']} is available. Update at the bottom of the Legate panel.")
+
+
+async def update_loop():
+    await forever("Update", update_check, lambda: asyncio.sleep(UPDATE_RETRY if UPDATE["retry"] else UPDATE_POLL))
+
+
+def discard_download():
+    file, UPDATE["file"] = UPDATE["file"], None
+    if file:
+        updater.discard(file)
 
 
 RING_LED = "class/leds/go:rgb:joystick_rings"
@@ -1208,16 +1246,18 @@ class Plugin:
         self.rings = asyncio.create_task(ring_loop())
         self.sync = asyncio.create_task(sync_loop())
         self.boost = asyncio.create_task(boost_loop())
+        self.updates = asyncio.create_task(update_loop())
 
     async def _unload(self):
         # Decky kills the process 5 s after asking it to stop, so a running controller operation is cut short.
         legion_usb.STOPPING.set()
-        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "sync", "boost")) if t]
+        tasks = [t for t in (getattr(self, n, None) for n in ("restore", "rings", "sync", "boost", "updates")) if t]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        # Neither step needs LOCK, and one failing must not skip the other.
-        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close)):
+        # No step needs LOCK, and one failing must not skip the others.
+        for name, close in (("Boost", lambda: BOOST.close(SYS)), ("Virtual gamepad", RELAY.close),
+                            ("Update download", discard_download)):
             try:
                 await asyncio.to_thread(close)
             except Exception as exc:
@@ -1273,6 +1313,22 @@ class Plugin:
     @logged
     async def toast_shown(self, toast_id):
         TOASTS["queue"] = [item for item in TOASTS["queue"] if item[0] != toast_id]
+
+    @logged
+    async def update_status(self, check):
+        """The newer version, or "" when there is none. Only `check` contacts GitHub."""
+        if check:
+            await find_update()
+        return UPDATE["release"]["version"] if UPDATE["release"] else ""
+
+    @logged
+    async def download_update(self):
+        release = UPDATE["release"]
+        if not release:
+            raise ValueError("No newer version found. Check for updates again.")
+        discard_download()
+        UPDATE["file"] = await asyncio.to_thread(updater.download, release)
+        return dict(artifact=f"file://{UPDATE['file']}", version=release["version"], sha256=release["sha256"])
 
     @logged
     async def telemetry(self):

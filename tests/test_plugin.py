@@ -162,7 +162,7 @@ class Offline(unittest.TestCase):
             self.assertNotIn("pref/fan_original", {r["id"] for r in main.extra()})
             self.assertEqual({r["id"]: r for r in main.extra()}["pref/auto_load"]["value"], "true")
             (self.root / "settings/prefs.json").write_text("{broken")
-            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [], "fan_custom": [], "boost_slow": 0, "boost_fast": 0})
+            self.assertEqual(main.read_prefs(), {"auto_load": False, "fan_restore": False, "ring_restore": True, "ring_sync": False, "light_controls": False, "fan_original": [], "fan_saved": [], "fan_custom": [], "boost_slow": 0, "boost_fast": 0, "update_check": True, "update_seen": ""})
             with self.assertRaises(ValueError):
                 main.update("pref/other", "true")
 

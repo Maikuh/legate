@@ -6,6 +6,7 @@ All notable changes to Legate. The format follows [Keep a Changelog](https://kee
 
 ### Added
 
+- Legate can update itself: at the bottom of the panel, _Check now_ becomes _Update to vX.Y.Z_ when GitHub has a newer release. It downloads and verifies the new version, then Decky asks before installing it. _Check for updates_, on by default, looks when Legate starts and every 6 hours, and notifies once per version.
 - _Cooling_ and _Virtual gamepad_ can be hidden again after opening them.
 - _Forget firmware default_ in the fan curve editor, for when another tool's curve was recorded as the firmware's.
 - Lighting: _Match power profile_ gives the stick rings the power button light's colour (blue for Quiet, white for Balanced, red for Performance, purple for Custom) and follows profile changes. Off by default.
