@@ -32,14 +32,14 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "react-icons": "^5.7.0",
-    "rollup": "^5.2.0",
+    "rollup": "^5.2.1",
     "tslib": "^2.9.1",
     "typescript": "^7.1.2"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "oxfmt": "^0.84.0",
-    "oxlint": "^1.99.0",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
